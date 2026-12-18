@@ -88,3 +88,4 @@ include = [
 
 [tool.uv]
 package = true
+exclude-newer = "2 days"  # 48 h cooldown for new releases
