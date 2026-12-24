@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- New logo, animated README header and reproducible terminal recordings (`assets/*.tape`).
+
+### Fixed
+
+- `buttons.example.yaml` used `icon:` for key icons. The daemon reads `image:`.
+- README listed `ajazz image show`. The command is `ajazz image show-image`.
+
 ## [0.2.0] - 2026-12-24
 
 ### Breaking

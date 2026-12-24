@@ -14,7 +14,7 @@ buttons:
   1:
     label: "Terminal"
     command: "xterm"
-    # icon: icons/my-icon.png   # optional: path to .png icon
+    # image: icons/my-icon.png  # optional: path to .png icon
 
   2:
     label: "Browser"
