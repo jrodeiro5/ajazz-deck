@@ -2,8 +2,11 @@
 
 # ajazz-deck
 
-Linux daemon + CLI for the AJAZZ AKP153 macro pad.
-Assign shell commands to physical buttons via a simple YAML config.
+Map the 15 keys of an AJAZZ AKP153 to commands, scripts and icons. Edit the
+layout in your terminal, then use the Linux daemon to run the assignments.
+
+On a Mac with an AKP153E rev. 2? Start with the [Swift demo](#image-support).
+It draws directly on the deck and works without the Linux daemon.
 
 ## Requirements
 
@@ -25,7 +28,7 @@ sudo ./install/udev/install.sh
 
 # 3. Configure your buttons
 cp buttons.example.yaml buttons.yaml
-nano buttons.yaml   # edit with your commands
+uv run ajazz tui   # edit with your commands
 
 # 4. Start the daemon
 ajazz daemon start    # works directly, no uv run needed
@@ -78,20 +81,91 @@ ajazz config show                       # Display button configuration
 ajazz config validate                   # Validate buttons.yaml syntax
 ```
 
-## Features
+## Find a key without plugging in the deck
 
-- **Simple YAML Configuration**: Easy button setup with labels and commands
-- **Button Management**: Add, update, remove buttons via CLI with validation
-- **Button Images**: Set custom icons (96×96 px) from URLs, local files, or AI-generated
-- **Rich CLI Output**: Beautiful terminal interface with AJAZZ branding
-- **udev Autostart**: Automatic daemon startup when device is connected
-- **WSL Support**: Full support for Windows Subsystem for Linux
-- **MCP Integration**: Programmatic control from Claude Code, Windsurf, or Zed
-- **JSON Output**: Script-friendly output format for automation
-- **Log Viewing**: Built-in log viewer with configurable line count
-- **Auto-restart**: Daemon automatically restarts when configuration changes
+![Keyboard navigation with the Rust renderer](assets/native.gif)
+
+### Native terminal view (optional)
+
+```bash
+cargo install --locked --path tui
+uv run ajazz tui
+```
+
+With `ajazz-tui` on your PATH, the grid uses Rust, Ratatui and Crossterm.
+The focus indicator glides between columns for 145 ms, then waits for input.
+Use Enter or **e** to edit. Python still validates and saves the assignments.
+Only labels, key types, icon paths and layout data go to the renderer, not
+the assigned commands.
+
+[Assigned key](assets/native-1.png) · [Empty key](assets/native-9.png)
+
+### Portable view
+
+Without Cargo, use `uv run ajazz tui` directly. Pass `--python` to force
+the Rich view even with the native binary installed.
+
+![Portable terminal view](assets/tui.gif)
+
+[Assigned key](assets/tui-1.png) · [Empty key](assets/tui-9.png) ·
+Run `ajazz` for the animated welcome. Press Enter to open the deck or
+`q` / Escape to quit. `ajazz tui` skips the welcome; `ajazz tui --no-motion`
+starts the editor without animations. `NO_COLOR=1 ajazz` keeps the welcome static.
+
+Run `uv run ajazz tui` after copying the example configuration. The grid
+matches the physical layout. Use the arrow keys or **h j k l** to move,
+**e** to edit the label, action and icon path, **r** to reload, and **q** to quit.
+Press Enter to keep a field's current value. The editor never runs a button.
+When redirected, it prints one snapshot and exits.
+
+Saving writes a new YAML file and keeps the original beside it as a private
+`.ajazz-backup-*` file. Comments and formatting survive only in the backup.
+Restart the Linux daemon to pick up saved changes.
+
+```mermaid
+flowchart LR
+    UI["ajazz tui"] --> YAML["buttons.yaml"]
+    CLI["ajazz button set"] --> YAML
+    YAML -->|on start| D["Linux daemon"]
+    D --> SDK["StreamDock SDK"]
+    SDK --> Keys["15 physical keys"]
+    Mac["Standalone Swift demo"] -->|IOKit| Keys
+    Probe["Linux probe"] -.->|experimental hidapi| Keys
+```
+
+### Other layouts
+
+The editor and MCP use logical keys numbered from 1, left to right. Omit
+`layout` for the standard 5 × 3 deck. For example, to edit 24 assignments
+offline, start a separate YAML file with:
+
+```yaml
+layout: {columns: 6, rows: 4}
+buttons:
+  24: {label: Terminal, command: xterm}
+```
+
+Select that file with `AJAZZ_CONFIG=/path/to/profile.yaml`. The editor accepts
+1–12 columns and 1–8 rows. This does not add USB drivers: the daemon only
+accepts 5 × 3 and the HID examples target the AKP153E rev. 2.
 
 ## Image Support
+
+**AKP153E rev. 2:** [Direct HID image upload](research/hid-protocol/README.md)
+was verified on all 15 keys on macOS using 1024-byte reports and 95×95 JPEGs.
+The standalone Swift demo uses system symbols and counters. It does not
+run shell commands, read your configuration or require the Linux SDK.
+
+```bash
+swiftc -O examples/macos/Deck.swift -o /tmp/ajazz-demo
+/tmp/ajazz-demo --preview /tmp/ajazz-preview  # 15 upright PNGs; no USB access
+```
+
+With other deck controllers stopped, run `/tmp/ajazz-demo --device` to
+clear the display and draw the counters. Tap a key to increment it or hold
+for 0.8 seconds to reset it. Stop with Ctrl-C. The Linux daemon still uses
+StreamDock; the [Linux probe](research/hid-protocol/README.md#linux-probe)
+tests the raw protocol separately.
 
 Set custom button icons on the AKP153 display — from image URLs, local files,
 or AI-generated with Gemini.
@@ -144,7 +218,7 @@ clear_button_image(button_id=3)
 
 - **Image Format**: PNG (converted internally to JPEG for device)
 - **Dimensions**: 96×96 pixels (auto-resized)
-- **Storage**: Icons saved to `icons/{button_id}.png`
+- **Storage**: Icons saved to `icons/{button_id}.png`, or `<config name>.icons/` next to a profile set with `AJAZZ_CONFIG`
 - **Generation vs. Display**: Images are generated and saved successfully, but will only display on the physical AKP153 device when the daemon is running and the device is connected. The generation process always succeeds; device display depends on daemon state.
 
 ## API Keys & Image Generation
@@ -196,6 +270,33 @@ Get a free API key at <https://aistudio.google.com/apikey>.
 
 Control the AKP153 macro pad programmatically from Claude Code, Windsurf, or Zed.
 
+### Discover the skill over MCP
+
+FastMCP 4.2 clients can load `skill://ajazz-deck/SKILL.md` on demand.
+Check the catalog with `uv run fastmcp list mcp_server.py --skills`.
+The default server registers only `get_layout`, `get_button`, `list_buttons`,
+`validate_config` and `daemon_status`. Assignments may contain command text:
+use a trusted client even for read access. To allow changes, logs and daemon
+control, start a separate trusted process with `AJAZZ_MCP_ADMIN=1 ajazz-mcp`.
+This grants all 13 tools to every client of that process, not per-call approval.
+
+### Generate a local client and skill
+
+From the checkout, generate a client and its `SKILL.md` together with the
+locked FastMCP version. Choose an empty output directory, **not** the project
+root: the repository already has a `cli.py`.
+
+```bash
+out=$(mktemp -d)
+uv run --frozen fastmcp generate-cli mcp_server.py "$out/ajazz.py"
+uv run --frozen python "$out/ajazz.py" --help
+```
+
+Keep the two files together. Run the generated commands from the checkout
+so the client can locate `mcp_server.py`. Regenerate after tool changes.
+Review commands before assigning them to hardware keys. The generated skill
+describes the tools available at generation time; it does not enforce permissions.
+
 ### MCP Setup
 
 ```bash
@@ -215,6 +316,10 @@ claude mcp add --transport stdio ajazz-deck \
 ```
 
 ### Available Tools
+
+- `get_layout` — Dimensions, free keys and compatibility with the 5 × 3 driver
+- `get_button` — Read one assignment by logical key number
+- `validate_config` — Check the configuration without running actions
 
 - `list_buttons` — Show all configured buttons
 - `set_button` — Add/update a button configuration

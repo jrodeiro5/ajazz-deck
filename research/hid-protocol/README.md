@@ -3,6 +3,77 @@
 Reverse-engineering progress for direct HID communication with the AJAZZ AKP153E macro pad,
 bypassing the vendor StreamDock SDK.
 
+## Working image upload (AKP153E rev. 2, macOS)
+
+Confirmed on 2026-12-24: icons and live labels appeared on all 15 keys using
+Swift and IOKit, without the StreamDock SDK. The confirmation was visual, not
+just an ACK. The firmware version of this unit was not verified.
+
+Match VID `0x0300`, PID `0x3010`, primary usage page `0xFFA0`. Use
+`IOHIDDeviceSetReport` with output report ID 0, passed separately. Every
+report is **1024 bytes**, padded on the right with zeros. Command reports
+start with `43 52 54 00 00` (ASCII `CRT` and two zeros); image data does not.
+
+1. Send `DIS`, wait about 200 ms, then send `CLE 00 00 00 FF` and `STP`.
+   Keep sending `LIG 00 00 50` once a second (hex `50` = 80% brightness).
+2. Render a 95×95 RGB tile, rotate 90° counterclockwise and encode as JPEG
+   (quality 0.9). Use the hardware key mapping below.
+3. Send `BAT` followed by the **four-byte big-endian** JPEG length (before
+   padding) and the one-byte hardware key ID. For a 775-byte JPEG on key 1,
+   the report starts with `43 52 54 00 00 42 41 54 00 00 03 07 01`.
+4. Send the JPEG in raw 1024-byte chunks. Zero-pad only the last short chunk.
+   Send a command report containing `STP` to display the tile. Repeat steps
+   2–4 for each changed key. The working implementation does not wait for
+   an ACK between reports.
+
+The earlier header already had two zero bytes before the 16-bit length, so
+for small JPEGs its bytes were identical. The successful run changed both
+report size and image dimensions; it did not isolate a single cause.
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant D as AKP153E
+    H->>D: DIS
+    Note over H,D: Wait 200 ms
+    H->>D: CLE + STP (separate reports)
+    loop Each changed key
+        H->>D: BAT + byte count + key ID
+        loop JPEG chunks
+            H->>D: Raw data, padded to 1024 bytes
+        end
+        H->>D: STP
+    end
+    Note over H,D: Send LIG every second between transfers
+```
+
+## Linux probe
+
+From the repository root, run these offline checks first:
+
+```bash
+uv run python research/hid-protocol/test_probe.py
+uv run python research/hid-protocol/probe.py --key 5
+```
+
+Stop the SDK daemon before testing hardware. Confirm that the device has
+1024-byte output reports. The probe requires exactly one matching interface
+(0300:3010, usage page FFA0). Only `--device` writes to it:
+
+```bash
+uv run python research/hid-protocol/probe.py --device --key 5
+```
+
+This clears the deck. Check for an upright arrow and “UP” on the top-right
+key during the ten-second heartbeat. Pass `--image path/to/tile.png` to
+send your own image. The leading zero that hidapi requires is additional
+to the 1024-byte payload. No Linux hardware result has been recorded yet.
+
+## Earlier Linux hidapi experiment
+
+The remaining notes describe the historical `probe.py` experiment, not the
+working macOS settings. The 1024-byte sequence has not been verified on Linux.
+
 **Firmware tested:** V3.AKP153E.01.002
 **Protocol source:** https://gist.github.com/ZCube/430fab6039899eaa0e18367f60d36b3c
 **Research environment:** ~/ajazz-test (personal sandbox, not this repo)
@@ -15,7 +86,7 @@ bypassing the vendor StreamDock SDK.
 - **Device path:** `/dev/hidraw1` (may vary — check `ls /dev/hidraw*`)
 - **Packet size:** 512 bytes (all packets, zero-padded)
 - **Report ID:** prepend `0x00` before every `hid.write()` call (hidapi requirement)
-- **Image size:** 85×85 px (device native), JPEG format
+- **Image size attempted:** 85×85 px, JPEG format
 
 ---
 
@@ -89,9 +160,7 @@ Hardware: 13  10   7   4   1  14  11   8   5   2  15  12   9   6   3
 
 ---
 
-## What Is NOT Working
-
-### set_image — image does not appear on display
+## Failed 512-byte upload in the Linux probe
 
 The protocol sends without error and receives ACK, but **the image never appears**.
 
@@ -124,12 +193,12 @@ The protocol sends without error and receives ACK, but **the image never appears
 
 **ACK received:** Yes — the device acknowledges the packets but ignores the image.
 
-**Possible root causes (unresolved):**
-- Wrong `HW_KEY` value (mapping may differ for image commands vs. key events)
-- Image format issue — wrong dimensions, rotation, or JPEG quality
-- Missing framing or sequencing detail not present in the gist
-- Command byte `0x42 0x41 0x54` (`BAT`) may not be the correct image command
-- Timing issue — header and chunks sent too fast without waiting for ACK between packets
+## Next Linux test
+
+Check the HID output report size on the target interface before running
+`probe.py --device`. Keep hidapi's report ID convention separate from the payload.
+Verify the result on the display with an asymmetric image and a readable
+label, not just an ACK.
 
 ---
 
@@ -143,14 +212,3 @@ The vendor StreamDock SDK (`vendor/StreamDock/`) wraps a compiled C library
   the device sleeps after ~2s, so this is insufficient.
 - The C library likely sends commands tailored for a different firmware version.
 - **Conclusion:** Direct HID is more reliable than the SDK for this firmware.
-
----
-
-## Next Steps / Open Questions
-
-- Try `hw_key=0` or other values — maybe image commands use a different key numbering
-- Try JPEG quality=80 or uncompressed BMP to rule out format issues
-- Sniff USB traffic with Wireshark + usbmon while the Windows StreamDock app sends an image
-- Try waiting for ACK between header and data chunks
-- Examine `0x42 0x41 0x54` (`BAT`) more carefully — may be a battery query, not image set
-- Cross-reference with similar Elgato/StreamDeck protocol implementations

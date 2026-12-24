@@ -1,259 +1,95 @@
-"""AKP153E raw HID probe — standalone research script.
+"""AKP153E rev. 2 Linux probe. No hardware writes without --device."""
 
-Tests direct HID communication with the AJAZZ AKP153E macro pad,
-bypassing the vendor StreamDock SDK entirely.
-
-Usage:
-    uv run python3 research/hid-protocol/probe.py
-
-Dependencies: hid, Pillow (both in pyproject.toml)
-Device path: /dev/hidraw1 (change DEVICE_PATH if needed)
-
-Status legend used throughout this file:
-    # WORKS    — confirmed working on hardware
-    # BROKEN   — sends without error but has no visible effect
-    # UNKNOWN  — untested or ambiguous result
-"""
-
+import argparse
 import io
-import threading
 import time
+from pathlib import Path
 
-import hid
-from PIL import Image
+from PIL import Image, ImageDraw
 
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
-
-DEVICE_PATH = b"/dev/hidraw1"
-PACKET_SIZE = 512
-IMAGE_SIZE = (85, 85)  # AKP153E native key image dimensions
-
-# Logical button (1-15) → hardware key index mapping.
-# Derived from SDK reverse-engineering. Used for key events;
-# may differ for image commands — see send_image_attempt() notes.
-KEY_MAP = {
-    1: 13,
-    2: 10,
-    3: 7,
-    4: 4,
-    5: 1,
-    6: 14,
-    7: 11,
-    8: 8,
-    9: 5,
-    10: 2,
-    11: 15,
-    12: 12,
-    13: 9,
-    14: 6,
-    15: 3,
-}
+KEY_MAP = (13, 10, 7, 4, 1, 14, 11, 8, 5, 2, 15, 12, 9, 6, 3)
+SIZE = 1024
+PREFIX = b"CRT\0\0"
 
 
-# ---------------------------------------------------------------------------
-# Low-level send
-# ---------------------------------------------------------------------------
+def encode_image(path: Path | None) -> bytes:
+    """Encode an upright image or an asymmetric orientation test."""
+    if path:
+        with Image.open(path) as source:
+            image = source.convert("RGB").resize((95, 95), Image.Resampling.LANCZOS)
+    else:
+        image = Image.new("RGB", (95, 95), "black")
+        draw = ImageDraw.Draw(image)
+        draw.polygon([(47, 4), (84, 40), (10, 40)], fill="white")
+        draw.rectangle((38, 40, 56, 70), fill="white")
+        draw.text((6, 73), "UP", fill="orange", font_size=19)
+    buf = io.BytesIO()
+    image.transpose(Image.Transpose.ROTATE_90).save(buf, "JPEG", quality=90)
+    return buf.getvalue()
 
 
-def _send(device: hid.Device, data: list[int], lock: threading.Lock) -> None:
-    """Send one 512-byte HID packet, zero-padded, with report ID 0x00.
-
-    # WORKS — confirmed packet format for all commands.
-    """
-    packet = data + [0] * (PACKET_SIZE - len(data))
-    packet = packet[:PACKET_SIZE]
-    with lock:
-        device.write(bytes([0x00] + packet))
+def report(payload: bytes) -> bytes:
+    """hidapi takes a separate leading report ID in the write buffer."""
+    if len(payload) > SIZE:
+        raise ValueError("Oversized HID payload")
+    return b"\0" + payload.ljust(SIZE, b"\0")
 
 
-# ---------------------------------------------------------------------------
-# Wake — WORKS
-# ---------------------------------------------------------------------------
-
-
-def wake(device: hid.Device, lock: threading.Lock, brightness: int = 100) -> None:
-    """Set brightness and clear all button images.
-
-    Turns the screen on. Without periodic heartbeat calls the device
-    goes dark after ~2 seconds.
-
-    # WORKS — screen lights up immediately.
-    """
-    # Brightness packet: CRT..LIG..PCT
-    _send(
-        device,
-        [0x43, 0x52, 0x54, 0x00, 0x00, 0x4C, 0x49, 0x47, 0x00, 0x00, brightness],
-        lock,
+def image_reports(jpeg: bytes, key: int):
+    """Yield the complete, uninterrupted transfer for one logical key."""
+    if not 1 <= key <= len(KEY_MAP):
+        raise ValueError("Expected logical key 1–15")
+    yield report(
+        PREFIX + b"BAT" + len(jpeg).to_bytes(4, "big") + bytes([KEY_MAP[key - 1]])
     )
-    # Clear all (black): CRT..CLE..0x00 0xFF
-    _send(
-        device,
-        [0x43, 0x52, 0x54, 0x00, 0x00, 0x43, 0x4C, 0x45, 0x00, 0x00, 0x00, 0xFF],
-        lock,
+    for offset in range(0, len(jpeg), SIZE):
+        yield report(jpeg[offset : offset + SIZE])
+    yield report(PREFIX + b"STP")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--key", type=int, choices=range(1, 16), default=5)
+    parser.add_argument("--image", type=Path)
+    parser.add_argument(
+        "--device", action="store_true", help="Clear the deck and send one tile"
     )
+    args = parser.parse_args()
+    jpeg = encode_image(args.image)
+    packets = list(image_reports(jpeg, args.key))
+    print(
+        f"Key {args.key} → hardware {KEY_MAP[args.key - 1]}: {len(jpeg)} JPEG bytes, {len(packets)} reports"
+    )
+    if not args.device:
+        print("Dry run. No device opened.")
+        return
 
+    import hid
 
-def _heartbeat_worker(
-    device: hid.Device,
-    lock: threading.Lock,
-    stop_event: threading.Event,
-    brightness: int = 100,
-) -> None:
-    """Send brightness packet every 1s to prevent device sleep.
+    paths = {
+        d["path"] for d in hid.enumerate(0x0300, 0x3010) if d["usage_page"] == 0xFFA0
+    }
+    if len(paths) != 1:
+        parser.error(
+            f"Expected one 0300:3010 interface on usage page FFA0, found {len(paths)}"
+        )
+    with hid.Device(path=paths.pop()) as device:
 
-    # WORKS — keeps screen on indefinitely.
-    """
-    while not stop_event.wait(1.0):
-        try:
-            _send(
-                device,
-                [
-                    0x43,
-                    0x52,
-                    0x54,
-                    0x00,
-                    0x00,
-                    0x4C,
-                    0x49,
-                    0x47,
-                    0x00,
-                    0x00,
-                    brightness,
-                ],
-                lock,
-            )
-        except Exception:
-            pass  # device may be closing
+        def send(packet):
+            if device.write(packet) != len(packet):
+                raise OSError("Short HID write")
 
+        send(report(PREFIX + b"DIS"))
+        time.sleep(0.2)
+        send(report(PREFIX + b"CLE\0\0\0\xff"))
+        send(report(PREFIX + b"STP"))
+        for packet in packets:
+            send(packet)
+        print("Check the physical display for 10 seconds. An ACK alone is not proof.")
+        for _ in range(10):
+            send(report(PREFIX + b"LIG\0\0\x50"))
+            time.sleep(1)
 
-# ---------------------------------------------------------------------------
-# Image attempt — BROKEN (ACK received but image does not appear)
-# ---------------------------------------------------------------------------
-
-
-def send_image_attempt(
-    device: hid.Device, lock: threading.Lock, hw_key: int = 1
-) -> dict:
-    """Best current attempt at sending a solid red image to a button.
-
-    Protocol sequence (from gist ZCube/430fab6039899eaa0e18367f60d36b3c):
-      1. Header packet with JPEG size (big-endian) and hardware key index
-      2. Raw JPEG data in 512-byte chunks
-      3. Stop/flush packet
-
-    # BROKEN — device sends ACK but image never appears on display.
-    # Root cause unknown. See README.md for open hypotheses.
-
-    Args:
-        device:  Open HID device handle.
-        lock:    Shared send lock (also held by heartbeat thread).
-        hw_key:  Hardware key index to target. Default 1 (= logical button 5
-                 per KEY_MAP, but the correct mapping for image commands is
-                 unconfirmed).
-
-    Returns:
-        dict with keys:
-            jpeg_size  (int)   — encoded JPEG byte count
-            ack        (bool)  — whether device replied with ACK
-            raw_reply  (bytes) — first reply packet, or empty bytes
-    """
-    # Build solid red 85x85 JPEG image
-    img = Image.new("RGB", IMAGE_SIZE, color=(255, 0, 0))
-    img = img.rotate(90, expand=False)  # SDK rotates 90°; reason unknown
-    jpeg_buf = io.BytesIO()
-    img.save(jpeg_buf, format="JPEG", quality=95)
-    jpeg_bytes = jpeg_buf.getvalue()
-
-    size = len(jpeg_bytes)
-    size_hi = (size >> 8) & 0xFF
-    size_lo = size & 0xFF
-
-    # Step 1: header — command 0x42 0x41 0x54 ("BAT"?), size, hw_key
-    header = [
-        0x43,
-        0x52,
-        0x54,
-        0x00,
-        0x00,
-        0x42,
-        0x41,
-        0x54,  # command bytes — may be wrong
-        0x00,
-        0x00,
-        size_hi,
-        size_lo,
-        hw_key,
-        0x00,
-        0x00,
-        0x00,
-    ]
-    _send(device, header, lock)
-
-    # Step 2: JPEG data in 512-byte chunks
-    for i in range(0, len(jpeg_bytes), PACKET_SIZE):
-        chunk = list(jpeg_bytes[i : i + PACKET_SIZE])
-        _send(device, chunk, lock)
-
-    # Step 3: stop/flush — command 0x53 0x54 0x50 ("STP")
-    _send(device, [0x43, 0x52, 0x54, 0x00, 0x00, 0x53, 0x54, 0x50], lock)
-
-    # Read reply (non-blocking poll)
-    raw = device.read(PACKET_SIZE, timeout_ms=500)
-    if not raw:
-        return {"jpeg_size": size, "ack": False, "raw_reply": b""}
-
-    # ACK starts with 0x41 0x43 0x4B ("ACK") 0x00 0x00 0x4F 0x4B ("OK")
-    ack = len(raw) >= 3 and raw[0] == 0x41 and raw[1] == 0x43 and raw[2] == 0x4B
-    return {"jpeg_size": size, "ack": ack, "raw_reply": bytes(raw)}
-
-
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    print(f"Opening {DEVICE_PATH.decode()} ...")
-    device = hid.Device(path=DEVICE_PATH)
-    lock = threading.Lock()
-    stop_event = threading.Event()
-
-    hb = threading.Thread(
-        target=_heartbeat_worker,
-        args=(device, lock, stop_event),
-        daemon=True,
-    )
-    hb.start()
-
-    try:
-        # Wake device (WORKS)
-        print("Waking device ...")
-        wake(device, lock)
-        print("  Screen should be on (black).")
-        time.sleep(0.5)
-
-        # Keep screen on for 10 seconds while doing work
-        print("Holding screen on for 10s via heartbeat ...")
-        time.sleep(3)
-
-        # Attempt image send (BROKEN — for research/debugging)
-        print("\nAttempting image send to hw_key=1 ...")
-        result = send_image_attempt(device, lock, hw_key=1)
-        print(f"  JPEG size : {result['jpeg_size']} bytes")
-        print(f"  ACK       : {result['ack']}")
-        if result["raw_reply"]:
-            print(f"  Raw reply : {list(result['raw_reply'][:16])} ...")
-        else:
-            print("  Raw reply : (none)")
-        print("\n  NOTE: Image NOT expected to appear — protocol incomplete.")
-        print("  See research/hid-protocol/README.md for open hypotheses.")
-
-        # Finish holding screen on
-        time.sleep(6)
-
-    finally:
-        stop_event.set()
-        hb.join(timeout=2)
-        device.close()
-        print("\nDone.")
+    main()
