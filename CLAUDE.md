@@ -420,10 +420,6 @@ Todo `.md` escrito a mano en `docs/` empieza con `created` y `updated` (YYYY-MM-
 
 ### Qué NO editar aquí
 
-Dos cosas de este repo no se editan a mano:
-
-- `almanac/` — archivo congelado (ADR-0076 de atlas): se lee, no se amplía. Las
-  decisiones nuevas van a `docs/adr/`.
 - `AGENTS.md` — symlink a `CLAUDE.md` (algún repo lo lleva como fichero real, por
   convención): edita `CLAUDE.md`.
 
