@@ -378,7 +378,16 @@ Result: `uv sync` builds the package and installs `ajazz` and `ajazz-mcp` entry 
 
 ## OpenWiki
 
-@AGENTS.md
+This repository has a generated `openwiki/` evidence index. It is optional just-in-time context, not required startup reading.
+
+- Do not enumerate, preload, or search wikis at task start. Use retrieval when the user asks for it, when unfamiliar architecture or dependency behavior materially affects the task, or when source inspection leaves an important uncertainty. Stop once the question is grounded.
+- When those conditions apply and OpenWiki retrieval tools are available, use `openwiki_search` for just-in-time context and `openwiki_read` for the relevant complete sections. If search returns `workspace_required`, ask which listed workspace to use and retry with its ID.
+- Use `openwiki_list_workspaces` or `openwiki_list_wikis` when workspace membership itself needs to be discovered.
+- If the retrieval tools are unavailable, read `openwiki/quickstart.md` and follow its links to the relevant pages.
+- Treat source code and tests as authoritative. A brief's unknowns and review items are verification gaps, not automatic requirements.
+- Prefer the narrowest quiet validation that proves the changed behavior. Preserve complete failure output.
+
+Use the repository's documented maintenance process to refresh generated pages after source changes. Check its configuration and completed runs before relying on automatic updates. Do not hand-edit generated OpenWiki pages unless explicitly asked; prefer updating source code/docs and letting OpenWiki regenerate.
 
 <!-- OPENWIKI:END -->
 
@@ -389,29 +398,36 @@ Atlas maps every repo, service and config dir on this machine. This one's entity
 doc carries its role, stack, services, CI state, last commit, and what is
 currently running out of it.
 
+Query it when unfamiliar architecture or a past decision matters, not at
+task start. Source code wins when it disagrees.
+
 ```bash
 qmd get atlas/repos/ajazz-deck.md    # this repo's entity doc
 qmd query "<topic>"             # search every repo/service/config on this machine
+qmd query -c repo-adr "ajazz-deck <topic>"   # why it was built this way: ADRs and lessons
+qmd query -c agent-claude "<topic>"  # past agents' memory, every project
 ```
 
-Also here: `openwiki/` = how it works right now (generated from current
-code).
+### Pendiente
+
+El trabajo pendiente vive en el board, canal `ajazz-deck/issues` (`vb tasks ajazz-deck/issues`). No lleves
+BACKLOG.md, TODO.md ni ROADMAP.md con casillas en este repo: `atlas check` falla si los hay.
+Un issue es algo anotado; `vb tasks create <id>` lo hace tarea que un agente puede coger. Lo que espera a Javier lleva `type=decision`.
+
+### Fechas en los documentos
+
+Todo `.md` escrito a mano en `docs/` empieza con `created` y `updated` (YYYY-MM-DD) en el frontmatter; cambia `updated` al editarlo. El pre-commit lo comprueba.
 
 ### Qué NO editar aquí
 
-Tres cosas de este repo las escribe la máquina, no tú:
+Dos cosas de este repo no se editan a mano:
 
-- `openwiki/` — regenerado por el cascade en cada commit (modelo local). Editarlo a
-  mano no se pierde al instante: se pierde en el siguiente commit, sin avisar.
-  ¿Falta algo? Arréglalo en el código o en los docs, y deja que se regenere.
-- `almanac/` — lo mina CodeAlmanac y lo auto-commitea. Tus ediciones van **sólo**
-  bajo su marker `<!-- manual -->`; por encima, se reescriben.
+- `almanac/` — archivo congelado (ADR-0076 de atlas): se lee, no se amplía. Las
+  decisiones nuevas van a `docs/adr/`.
 - `AGENTS.md` — symlink a `CLAUDE.md` (algún repo lo lleva como fichero real, por
-  convención): edita `CLAUDE.md`. El cascade lo sustituye por una copia real mientras
-  genera y lo restaura al terminar, así que un `T` transitorio en `git status` es ese
-  swap, no corrupción.
+  convención): edita `CLAUDE.md`.
 
-Los hooks (`pre-commit` = gitleaks, `post-commit` = este cascade) son de atlas y
+Los hooks (`pre-commit` = fechas y gitleaks, `post-commit` = este cascade) son de atlas y
 compartidos por todos los repos de la máquina: no los edites aquí.
 
 Atlas regenerates the entity doc from scans — hand-edits go below its
