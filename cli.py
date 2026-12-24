@@ -438,7 +438,7 @@ def daemon(action):
     if action == "start":
         try:
             proc = subprocess.Popen(
-                ["python3", str(PROJECT_DIR / "deck.py")],
+                [sys.executable, str(PROJECT_DIR / "deck.py")],
                 cwd=PROJECT_DIR,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -493,7 +493,7 @@ def daemon(action):
         # Start
         try:
             proc = subprocess.Popen(
-                ["python3", str(PROJECT_DIR / "deck.py")],
+                [sys.executable, str(PROJECT_DIR / "deck.py")],
                 cwd=PROJECT_DIR,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -671,7 +671,7 @@ def set(button_id, label, command, button_type, icon):
     if "running" in status and supports_driver():
         console.print("[cyan]Restarting daemon to apply changes...[/cyan]")
         subprocess.run(
-            ["python3", str(PROJECT_DIR / "cli.py"), "daemon", "restart"],
+            [sys.executable, str(PROJECT_DIR / "cli.py"), "daemon", "restart"],
             cwd=PROJECT_DIR,
             capture_output=True,
         )
@@ -723,7 +723,7 @@ def remove(button_id):
     if "running" in status and supports_driver():
         console.print("[cyan]Restarting daemon to apply changes...[/cyan]")
         subprocess.run(
-            ["python3", str(PROJECT_DIR / "cli.py"), "daemon", "restart"],
+            [sys.executable, str(PROJECT_DIR / "cli.py"), "daemon", "restart"],
             cwd=PROJECT_DIR,
             capture_output=True,
         )
@@ -917,7 +917,7 @@ def set_image(button_id, url, file_path, generate):
         if "running" in status and supports_driver():
             console.print("[cyan]Restarting daemon to apply image...[/cyan]")
             subprocess.run(
-                ["python3", str(PROJECT_DIR / "cli.py"), "daemon", "restart"],
+                [sys.executable, str(PROJECT_DIR / "cli.py"), "daemon", "restart"],
                 cwd=PROJECT_DIR,
                 capture_output=True,
             )
@@ -968,7 +968,7 @@ def clear(button_id):
     if "running" in status and supports_driver():
         console.print("[cyan]Restarting daemon...[/cyan]")
         subprocess.run(
-            ["python3", str(PROJECT_DIR / "cli.py"), "daemon", "restart"],
+            [sys.executable, str(PROJECT_DIR / "cli.py"), "daemon", "restart"],
             cwd=PROJECT_DIR,
             capture_output=True,
         )
