@@ -1,0 +1,10 @@
+[package]
+name = "ajazz-tui"
+version = "0.2.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
+crossterm = "0.29"
+serde_json = "1"

@@ -179,11 +179,42 @@ def deck_view(deck, selected, accent="#5eead4"):
     )
 
 
+def native_view(executable, deck, selected, no_motion):
+    """Exchange display data only; never send button commands to the renderer."""
+    import json
+    from tempfile import NamedTemporaryFile
+
+    tiles = []
+    for key in range(1, deck.layout.size + 1):
+        button = deck.buttons.get(key)
+        if not button:
+            tiles.append(None)
+            continue
+        label = button.label or "Unlabeled"
+        detail = f"{label} · {button.type or 'shell'} · Icon: {button.image or '—'}"
+        tiles.append([label, detail])
+    with NamedTemporaryFile(mode="w+") as session:
+        json.dump([deck.layout.columns, selected - 1, tiles, not no_motion], session)
+        session.flush()
+        result = subprocess.run([executable, "--session", session.name])
+        if result.returncode:
+            raise click.ClickException("Native display failed. Try ajazz tui --python.")
+        session.seek(0)
+        action, key = session.read().split()
+    if action not in ("e", "q", "r") or not 1 <= int(key) <= deck.layout.size:
+        raise click.ClickException("Invalid response from the native display.")
+    return action, int(key)
+
+
 @cli.command()
+@click.option(
+    "--python", "python_only", is_flag=True, help="Use the portable Rich renderer."
+)
 @click.option("--no-motion", is_flag=True, help="Disable the focus transition.")
-def tui(no_motion):
+def tui(no_motion, python_only):
     """Browse and edit the grid without running button commands."""
     import select
+    import shutil
 
     from rich.live import Live
 
@@ -192,6 +223,15 @@ def tui(no_motion):
     if not (sys.stdin.isatty() and console.is_terminal):
         console.print(deck_view(deck, selected))
         return
+    native = None if python_only else shutil.which("ajazz-tui")
+    while native:
+        action, selected = native_view(native, deck, selected, no_motion)
+        if action == "q":
+            return
+        if action == "e":
+            edit_key(selected)
+        deck = read_config(as_model=True)
+        selected = min(selected, deck.layout.size)
     while True:
         cols = deck.layout.columns
         moves = {

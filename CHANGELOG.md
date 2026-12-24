@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `get_button` and `validate_config`. Existing clients can still use the tools.
 - Configurable offline layouts, keyboard navigation and optional focus transitions.
 
+- Optional Rust renderer for `ajazz tui` with keyboard navigation, animated focus and a `--python` fallback.
 - `ajazz tui` shows the 15 keys in physical order. Edit assignments without
   running commands or connecting a device. Saving keeps a local backup.
 - CLI help no longer imports the image engine or configuration models.

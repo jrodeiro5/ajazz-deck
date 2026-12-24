@@ -83,7 +83,29 @@ ajazz config validate                   # Validate buttons.yaml syntax
 
 ## Find a key without plugging in the deck
 
-![Terminal recording: moving across the example layout](assets/tui.gif)
+![Keyboard navigation with the Rust renderer](assets/native.gif)
+
+### Native terminal view (optional)
+
+```bash
+cargo install --locked --path tui
+uv run ajazz tui
+```
+
+With `ajazz-tui` on your PATH, the grid uses Rust, Ratatui and Crossterm.
+The focus indicator glides between columns for 145 ms, then waits for input.
+Use Enter or **e** to edit. Python still validates and saves the assignments.
+Only labels, key types, icon paths and layout data go to the renderer, not
+the assigned commands.
+
+[Assigned key](assets/native-1.png) · [Empty key](assets/native-9.png)
+
+### Portable view
+
+Without Cargo, use `uv run ajazz tui` directly. Pass `--python` to force
+the Rich view even with the native binary installed.
+
+![Portable terminal view](assets/tui.gif)
 
 [Assigned key](assets/tui-1.png) · [Empty key](assets/tui-9.png) ·
 Use `ajazz tui --no-motion` to skip the focus animation.
