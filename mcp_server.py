@@ -16,6 +16,8 @@ from config_models import AjazzConfig, ButtonConfig, DeckLayout
 # Paths
 PROJECT_DIR = Path(__file__).parent.resolve()
 CONFIG_FILE = Path(os.getenv("AJAZZ_CONFIG", PROJECT_DIR / "buttons.yaml")).resolve()
+# Child processes run from PROJECT_DIR and must use this same profile.
+os.environ["AJAZZ_CONFIG"] = str(CONFIG_FILE)
 PID_FILE = PROJECT_DIR / "deck.pid"
 LOG_FILE = PROJECT_DIR / "deck.log"
 

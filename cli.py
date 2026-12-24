@@ -18,7 +18,9 @@ from rich.text import Text
 # Paths
 PROJECT_DIR = Path(__file__).parent.resolve()
 PID_FILE = PROJECT_DIR / "deck.pid"
-CONFIG_FILE = Path(os.getenv("AJAZZ_CONFIG", PROJECT_DIR / "buttons.yaml"))
+CONFIG_FILE = Path(os.getenv("AJAZZ_CONFIG", PROJECT_DIR / "buttons.yaml")).resolve()
+# Child processes run from PROJECT_DIR and must use this same profile.
+os.environ["AJAZZ_CONFIG"] = str(CONFIG_FILE)
 LOG_FILE = PROJECT_DIR / "deck.log"
 
 console = Console()
@@ -353,6 +355,9 @@ def check_key(button_id):
         raise click.ClickException(f"Button must be between 1 and {size}")
 
 
+OFFLINE = "Custom layouts are offline only. Daemon unchanged."
+
+
 def supports_driver():
     from config_models import DeckLayout
 
@@ -414,7 +419,8 @@ def edit_key(key):
     with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         tmp.write(updated.encode())
     Path(tmp.name).replace(path)
-    click.pause(f"Saved. Backup: {backup.name}. Restart the daemon to apply.")
+    hint = "Restart the daemon to apply." if supports_driver() else OFFLINE
+    click.pause(f"Saved. Backup: {backup.name}. {hint}")
 
 
 @cli.command()
@@ -670,6 +676,8 @@ def set(button_id, label, command, button_type, icon):
             capture_output=True,
         )
         console.print("[green]✓ Daemon restarted[/green]")
+    elif not supports_driver():
+        console.print(f"[yellow]{OFFLINE}[/yellow]")
     else:
         console.print(
             "[yellow]Daemon not running. Start with: ajazz daemon start[/yellow]"
@@ -914,6 +922,8 @@ def set_image(button_id, url, file_path, generate):
                 capture_output=True,
             )
             console.print("[green]✓ Daemon restarted[/green]")
+        elif not supports_driver():
+            console.print(f"[yellow]{OFFLINE}[/yellow]")
         else:
             console.print(
                 "[yellow]Daemon not running. Start with: ajazz daemon start[/yellow]"

@@ -2,6 +2,8 @@
 
 import os
 import pty
+import subprocess
+import sys
 import termios
 from io import StringIO
 from pathlib import Path
@@ -44,6 +46,38 @@ def test_tui():
             )
             assert "Last" in runner.invoke(cli.cli, ["tui"]).output
             assert runner.invoke(cli.cli, ["daemon", "start"]).exit_code == 1
+
+
+def test_profile():
+    with TemporaryDirectory() as folder:
+        Path(folder, "deck.yaml").write_text("layout: {columns: 6, rows: 4}")
+        for module in ("cli", "mcp_server"):
+            code = f"import os, {module} as m; print(os.environ['AJAZZ_CONFIG'] == str(m.CONFIG_FILE), m.CONFIG_FILE)"
+            result = subprocess.run(
+                [sys.executable, "-c", code],
+                cwd=folder,
+                env={
+                    **os.environ,
+                    "AJAZZ_CONFIG": "deck.yaml",
+                    "PYTHONPATH": str(cli.PROJECT_DIR),
+                },
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            assert result.stdout.split() == [
+                "True",
+                str(Path(folder, "deck.yaml").resolve()),
+            ]
+        with (
+            patch.object(cli, "CONFIG_FILE", Path(folder, "deck.yaml")),
+            patch.object(cli, "get_daemon_status", return_value="running (PID 1)"),
+            patch.object(cli.subprocess, "run") as run,
+        ):
+            args = ["button", "set", "24", "--label", "Last", "--command", "noop"]
+            output = CliRunner().invoke(cli.cli, args).output
+            assert "offline only" in output and "not running" not in output
+            run.assert_not_called()
 
 
 def test_small_terminal():
@@ -94,4 +128,5 @@ if __name__ == "__main__":
     test_tui()
     test_queued_keys()
     test_small_terminal()
+    test_profile()
     test_welcome()
