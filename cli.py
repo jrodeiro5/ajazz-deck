@@ -35,24 +35,61 @@ AJAZZ_BANNER = r"""
 | |_| | |___ | |__ | . \
 |____/|_____||____||_|\_\
 """
-AJAZZ_SUBTITLE = "  [ AJazz AKP153 Macro Pad Controller ]"
-AJAZZ_DIVIDER = "=" * 42
+AJAZZ_RED = "#EA4C51"
+AJAZZ_SUBTITLE = "Your macro pad. Controlled by AI."
+
+
+def welcome_frame(logo, name, subtitle, accent, size, phase):
+    """Render a centered wordmark with a single horizontal light sweep."""
+    from rich.align import Align
+    from rich.console import Group
+
+    width, height = size
+    lines = logo.strip("\n").splitlines()
+    if height < len(lines) + 6 or width < max(map(len, lines)) + 2:
+        lines = [name]
+    beam = round((max(map(len, lines)) + 6) * phase) - 3
+    art = Text(style=f"bold {accent}", no_wrap=True)
+    for i, line in enumerate(lines):
+        if i:
+            art.append("\n")
+        start = len(art)
+        art.append(line)
+        left, right = max(0, beam - 2), min(len(line), beam + 3)
+        if left < right:
+            art.stylize("bold white", start + left, start + right)
+    hint = Text("Enter  Open deck     q  Quit", style="bold", no_wrap=True)
+    if height < 4:
+        return hint
+    rows = [Align.center(art)]
+    if height >= 6 and width >= len(subtitle):
+        rows.extend([Text(""), Align.center(Text(subtitle))])
+    rows.extend([Text(""), Align.center(hint)])
+    return Align.center(Group(*rows), vertical="middle", height=height)
 
 
 def _show_welcome():
-    console.print(Text(AJAZZ_BANNER, style="bold #E53935"))
-    console.print(Text(AJAZZ_SUBTITLE, style="bold #BDBDBD"))
-    console.print(Text(AJAZZ_DIVIDER, style="dim #757575"))
-    console.print()
-    tips = (
-        "[bold]Tips for getting started:[/bold]\n"
-        "1. [#E53935]ajazz daemon start[/#E53935]                                 → Start daemon\n"
-        "2. [#E53935]ajazz button set 1 --label 'Term' --command 'xterm'         → Configure button[/#E53935]\n"
-        "3. [#E53935]ajazz button list[/#E53935]                                  → Show buttons\n"
-        "4. [#E53935]ajazz tui[/#E53935]                                          → Browse and edit the deck"
-    )
-    console.print(Panel(tips, border_style="#E53935", padding=(0, 2)))
-    console.print()
+    from rich.live import Live
+
+    duration = 0 if "NO_COLOR" in os.environ else 0.85
+    with Live(console=console, screen=True, auto_refresh=False) as live:
+        start = time.monotonic()
+        while True:
+            phase = min(1, (time.monotonic() - start) / duration) if duration else 1
+            frame = welcome_frame(
+                AJAZZ_BANNER,
+                "AJAZZ DECK",
+                AJAZZ_SUBTITLE,
+                AJAZZ_RED,
+                console.size,
+                phase,
+            )
+            live.update(frame, refresh=True)
+            key = read_key(timeout=1 / 24 if phase < 1 else None)
+            if key in ("q", "\x1b"):
+                return False
+            if key in ("\r", "\n"):
+                return True
 
 
 def read_config(*, as_model=False):
@@ -98,10 +135,14 @@ def get_daemon_status():
 def cli(ctx):
     """AJAZZ AKP153 Macro Pad Controller"""
     if ctx.invoked_subcommand is None:
-        _show_welcome()
+        if not (sys.stdin.isatty() and console.is_terminal):
+            console.print(Text(AJAZZ_BANNER, style=f"bold {AJAZZ_RED}"))
+            console.print("AJAZZ DECK  /  ajazz tui  ·  ajazz --help")
+        elif _show_welcome():
+            ctx.invoke(tui)
 
 
-def read_key():
+def read_key(timeout=None):
     """Read one terminal event without flushing keys typed during redraw."""
     import select
     import termios
@@ -111,6 +152,8 @@ def read_key():
     settings = termios.tcgetattr(fd)
     try:
         tty.setcbreak(fd, termios.TCSANOW)
+        if timeout is not None and not select.select([fd], [], [], timeout)[0]:
+            return None
         key = os.read(fd, 1)
         if key == b"\x1b":
             for _ in range(2):
@@ -124,7 +167,7 @@ def read_key():
         termios.tcsetattr(fd, termios.TCSANOW, settings)
 
 
-def deck_view(deck, selected, accent="#5eead4"):
+def deck_view(deck, selected, accent=AJAZZ_RED):
     from rich import box
     from rich.console import Group
 
@@ -155,12 +198,12 @@ def deck_view(deck, selected, accent="#5eead4"):
             cells.append(Text(f"{marker}{key:02}\n {label}", style=style))
         grid.add_row(*cells)
     current = deck.buttons.get(selected)
-    title = Text(" AJAZZ  /  ", style="bold #5eead4")
+    title = Text(" AJAZZ  /  ", style=f"bold {AJAZZ_RED}")
     title.append(
         f"{layout.columns} × {layout.rows}     {len(deck.buttons)}/{layout.size} assigned",
         style="#b6c8df",
     )
-    detail = Text(f" Key {selected} · ", style="bold #5eead4")
+    detail = Text(f" Key {selected} · ", style=f"bold {AJAZZ_RED}")
     detail.append(
         (current.label or "Unlabeled") if current else "Unassigned", style="bold white"
     )
@@ -264,7 +307,7 @@ def tui(no_motion, python_only):
                     continue
                 selected = dest
                 if not no_motion and "NO_COLOR" not in os.environ:
-                    for color in ("#ffffff", "#adfff0"):
+                    for color in ("#ffffff", "#ffb6b8"):
                         live.update(deck_view(deck, selected, color), refresh=True)
                         if select.select([sys.stdin], [], [], 0.035)[0]:
                             break

@@ -3,6 +3,7 @@
 import os
 import pty
 import termios
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -45,6 +46,19 @@ def test_tui():
             assert runner.invoke(cli.cli, ["daemon", "start"]).exit_code == 1
 
 
+def test_welcome():
+    snapshot = CliRunner().invoke(cli.cli, [])
+    assert snapshot.exit_code == 0 and "ajazz tui" in snapshot.output
+    with (
+        patch.object(cli, "console", cli.Console(file=StringIO())),
+        patch.object(cli, "read_key", side_effect=[None, "q", "\r"]) as key,
+    ):
+        assert cli._show_welcome() is False
+        with patch.dict(os.environ, {"NO_COLOR": "1"}):
+            assert cli._show_welcome() is True
+        key.assert_called_with(timeout=None)
+
+
 def test_queued_keys():
     master, slave = pty.openpty()
     try:
@@ -68,3 +82,4 @@ def test_queued_keys():
 if __name__ == "__main__":
     test_tui()
     test_queued_keys()
+    test_welcome()

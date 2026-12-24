@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const MINT: Color = Color::Rgb(88, 232, 197);
+const ACCENT: Color = Color::Rgb(234, 76, 81);
 const DIM: Color = Color::Rgb(119, 140, 171);
 const EDGE: Color = Color::Rgb(57, 74, 101);
 const WHITE: Color = Color::Rgb(225, 234, 248);
@@ -50,7 +50,7 @@ impl Deck {
         }
         let count = self.keys.iter().filter(|v| v.is_some()).count();
         let header = Line::from(vec![
-            " ▂▄▆ ".fg(color(MINT)),
+            " ▂▄▆ ".fg(color(ACCENT)),
             "AJAZZ  ".bold().fg(color(WHITE)),
             format!("{} × {}    /    {count} assigned", self.cols, rows).fg(color(DIM)),
         ]);
@@ -65,7 +65,7 @@ impl Deck {
         for col in 1..w - 1 {
             let distance = (col as f32 - cursor).abs();
             let (glyph, tint) = if distance < 1.6 {
-                ("━", MINT)
+                ("━", ACCENT)
             } else if distance < 4.0 {
                 ("─", DIM)
             } else {
@@ -87,7 +87,7 @@ impl Deck {
             let border = if active && phase < 0.5 {
                 WHITE
             } else if active {
-                MINT
+                ACCENT
             } else if i == self.previous && phase < 1.0 {
                 DIM
             } else {
@@ -98,11 +98,11 @@ impl Deck {
             let block = Block::bordered()
                 .border_type(BorderType::Rounded)
                 .border_style(color(border))
-                .title(Span::raw(title).fg(color(if active { MINT } else { DIM })));
+                .title(Span::raw(title).fg(color(if active { ACCENT } else { DIM })));
             let tile = Paragraph::new(label)
                 .centered()
                 .fg(color(if active {
-                    MINT
+                    ACCENT
                 } else if slot.is_none() {
                     DIM
                 } else {
@@ -117,7 +117,7 @@ impl Deck {
             .map_or("Unassigned", |v| v.1.as_str());
         frame.render_widget(
             format!(" Key {} · {detail}", self.index + 1)
-                .fg(color(MINT))
+                .fg(color(ACCENT))
                 .bold(),
             line(y),
         );

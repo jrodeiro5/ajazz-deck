@@ -108,7 +108,9 @@ the Rich view even with the native binary installed.
 ![Portable terminal view](assets/tui.gif)
 
 [Assigned key](assets/tui-1.png) · [Empty key](assets/tui-9.png) ·
-Use `ajazz tui --no-motion` to skip the focus animation.
+Run `ajazz` for the animated welcome. Press Enter to open the deck or
+`q` / Escape to quit. `ajazz tui` skips the welcome; `ajazz tui --no-motion`
+starts the editor without animations. `NO_COLOR=1 ajazz` keeps the welcome static.
 
 Run `uv run ajazz tui` after copying the example configuration. The grid
 matches the physical layout. Use the arrow keys or **h j k l** to move,
