@@ -1,13 +1,13 @@
 [project]
 name = "ajazz-deck"
-version = "0.1.0"
+version = "0.2.0"
 description = "Linux daemon + CLI for the AJAZZ AKP153 macro pad with MCP integration"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "click>=8.3.1",
-    "fastmcp>=2.3.0",
+    "fastmcp>=4.2,<5",
     "google-genai>=1.72.0",
     "hid>=1.0.9",
     "httpx>=0.27",

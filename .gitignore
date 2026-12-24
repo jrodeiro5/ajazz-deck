@@ -28,6 +28,10 @@ vendor/**/TransportDLL/*.lib
 # Dev/debugging tools
 raw_hid.py
 
+# Local dashboard and private button configuration backups
+/mac/
+.ajazz-backup-*
+
 # User's personal button configuration (copy from buttons.example.yaml)
 buttons.yaml
 

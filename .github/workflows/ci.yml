@@ -29,6 +29,15 @@ jobs:
       - name: Ruff format check
         run: uv run ruff format --check .
 
+      - name: Check MCP tools and skill discovery
+        run: uv run python test_mcp.py
+
+      - name: Check terminal layout and editing
+        run: uv run python test_tui.py
+
+      - name: Check raw HID image reports without hardware
+        run: uv run python research/hid-protocol/test_probe.py
+
       - name: Check image_engine imports
         run: uv run python3 -c "from image_engine import process_image; print('✓ image_engine OK')"
 

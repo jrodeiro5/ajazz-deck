@@ -20,7 +20,7 @@ from StreamDock.DeviceManager import DeviceManager
 from StreamDock.Devices.StreamDock import StreamDock
 from StreamDock.InputTypes import EventType
 
-from config_models import ButtonConfig
+from config_models import ButtonConfig, DeckLayout
 
 # Paths
 PROJECT_DIR = Path(__file__).parent
@@ -82,7 +82,13 @@ def load_config(config_file: str | Path = CONFIG_FILE) -> dict[int, dict]:
     try:
         with open(config_path) as f:
             config = yaml.safe_load(f)
+        if DeckLayout.model_validate(config.get("layout", {})) != DeckLayout():
+            sys.exit(
+                "Custom layouts are offline only. The AKP153 requires 5 columns and 3 rows."
+            )
         buttons = config.get("buttons", {})
+        if any(not 1 <= int(key) <= 15 for key in buttons):
+            sys.exit("AKP153 keys must be numbered 1–15.")
 
         # Normalize button format: convert string commands to dict format
         normalized = {}
@@ -322,7 +328,7 @@ def main() -> None:
     # Startup banner
     logger.info(
         "ajazz-deck v{ver} | device={fw} | buttons={n}",
-        ver="0.1.0",
+        ver="0.2.0",
         fw=device.firmware_version,
         n=len(buttons),
     )

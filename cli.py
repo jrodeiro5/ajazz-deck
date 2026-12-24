@@ -15,9 +15,6 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from config_models import AjazzConfig
-from image_engine import process_image
-
 # Paths
 PROJECT_DIR = Path(__file__).parent.resolve()
 PID_FILE = PROJECT_DIR / "deck.pid"
@@ -52,18 +49,22 @@ def _show_welcome():
         "1. [#E53935]ajazz daemon start[/#E53935]                                 → Start daemon\n"
         "2. [#E53935]ajazz button set 1 --label 'Term' --command 'xterm'         → Configure button[/#E53935]\n"
         "3. [#E53935]ajazz button list[/#E53935]                                  → Show buttons\n"
-        "4. [#E53935]ajazz --help[/#E53935]                                       → Full reference"
+        "4. [#E53935]ajazz tui[/#E53935]                                          → Browse and edit the deck"
     )
     console.print(Panel(tips, border_style="#E53935", padding=(0, 2)))
     console.print()
 
 
-def read_config():
+def read_config(*, as_model=False):
     """Read and parse buttons.yaml configuration."""
+    from config_models import AjazzConfig
+
     try:
         with open(CONFIG_FILE) as f:
             config_data = yaml.safe_load(f)
             config = AjazzConfig(**config_data)
+            if as_model:
+                return config
             return {k: v.model_dump() for k, v in config.buttons.items()}
     except FileNotFoundError:
         console.print(
@@ -100,6 +101,222 @@ def cli(ctx):
         _show_welcome()
 
 
+def read_key():
+    """Read one terminal event without flushing keys typed during redraw."""
+    import select
+    import termios
+    import tty
+
+    fd = sys.stdin.fileno()
+    settings = termios.tcgetattr(fd)
+    try:
+        tty.setcbreak(fd, termios.TCSANOW)
+        key = os.read(fd, 1)
+        if key == b"\x1b":
+            for _ in range(2):
+                if not select.select([fd], [], [], 0.05)[0]:
+                    break
+                key += os.read(fd, 1)
+        if key in (b"", b"\x04"):
+            return "q"
+        return key.decode("ascii", errors="ignore")
+    finally:
+        termios.tcsetattr(fd, termios.TCSANOW, settings)
+
+
+def deck_view(deck, selected, accent="#5eead4"):
+    from rich import box
+    from rich.console import Group
+
+    layout = deck.layout
+    grid = Table(
+        box=box.ROUNDED,
+        show_header=False,
+        show_lines=True,
+        expand=True,
+        border_style="#40506a",
+        padding=(0, 1),
+    )
+    for _ in range(layout.columns):
+        grid.add_column(ratio=1, no_wrap=True)
+    for start in range(1, layout.size + 1, layout.columns):
+        cells = []
+        for key in range(start, start + layout.columns):
+            button = deck.buttons.get(key)
+            label = (button.label or "Unlabeled") if button else "—"
+            style = (
+                f"bold {accent}"
+                if key == selected
+                else "#d7e3f4"
+                if button
+                else "#738298"
+            )
+            marker = "▶" if key == selected else " "
+            cells.append(Text(f"{marker}{key:02}\n {label}", style=style))
+        grid.add_row(*cells)
+    current = deck.buttons.get(selected)
+    title = Text(" AJAZZ  /  ", style="bold #5eead4")
+    title.append(
+        f"{layout.columns} × {layout.rows}     {len(deck.buttons)}/{layout.size} assigned",
+        style="#b6c8df",
+    )
+    detail = Text(f" Key {selected} · ", style="bold #5eead4")
+    detail.append(
+        (current.label or "Unlabeled") if current else "Unassigned", style="bold white"
+    )
+    if current:
+        detail.append(
+            f"   {current.type or 'shell'}   ·   Icon: {current.image or '—'}",
+            style="#9db0ca",
+        )
+    return Group(
+        title,
+        grid,
+        detail,
+        Text(
+            " Arrows / hjkl  Move    e  Edit    r  Reload    q  Quit", style="#a4b9d4"
+        ),
+    )
+
+
+@cli.command()
+@click.option("--no-motion", is_flag=True, help="Disable the focus transition.")
+def tui(no_motion):
+    """Browse and edit the grid without running button commands."""
+    import select
+
+    from rich.live import Live
+
+    deck = read_config(as_model=True)
+    selected = 1
+    if not (sys.stdin.isatty() and console.is_terminal):
+        console.print(deck_view(deck, selected))
+        return
+    while True:
+        cols = deck.layout.columns
+        moves = {
+            "\x1b[A": -cols,
+            "\x1b[B": cols,
+            "\x1b[C": 1,
+            "\x1b[D": -1,
+            "k": -cols,
+            "j": cols,
+            "l": 1,
+            "h": -1,
+        }
+        with Live(
+            deck_view(deck, selected), console=console, screen=True, auto_refresh=False
+        ) as live:
+            while True:
+                char = read_key()
+                if char == "q":
+                    return
+                if char in ("e", "r"):
+                    break
+                step = moves.get(char, 0)
+                dest = selected + step
+                if not step or not 1 <= dest <= deck.layout.size:
+                    continue
+                if (
+                    char in ("h", "l", "\x1b[C", "\x1b[D")
+                    and (dest - 1) // cols != (selected - 1) // cols
+                ):
+                    continue
+                selected = dest
+                if not no_motion and "NO_COLOR" not in os.environ:
+                    for color in ("#ffffff", "#adfff0"):
+                        live.update(deck_view(deck, selected, color), refresh=True)
+                        if select.select([sys.stdin], [], [], 0.035)[0]:
+                            break
+                live.update(deck_view(deck, selected), refresh=True)
+        if char == "e":
+            edit_key(selected)
+        deck = read_config(as_model=True)
+        selected = min(selected, deck.layout.size)
+
+
+def configured_layout():
+    from config_models import DeckLayout
+
+    if not CONFIG_FILE.exists():
+        return DeckLayout()
+    try:
+        raw = yaml.safe_load(CONFIG_FILE.read_text()) or {}
+        return DeckLayout.model_validate(raw.get("layout", {}))
+    except (OSError, ValueError, AttributeError, yaml.YAMLError) as exc:
+        raise click.ClickException("Cannot read the deck layout") from exc
+
+
+def check_key(button_id):
+    size = configured_layout().size
+    if not 1 <= button_id <= size:
+        raise click.ClickException(f"Button must be between 1 and {size}")
+
+
+def supports_driver():
+    from config_models import DeckLayout
+
+    return configured_layout() == DeckLayout()
+
+
+def edit_key(key):
+    """Edit a single assignment, retaining unknown fields and a recoverable original."""
+    from tempfile import NamedTemporaryFile
+
+    from config_models import AjazzConfig
+
+    path = CONFIG_FILE.resolve()
+    original = path.read_bytes()
+    config = yaml.safe_load(original)
+    buttons = config.setdefault("buttons", {})
+    slot = str(key) if str(key) in buttons else key
+    entry = dict(buttons.get(slot, {}))
+    if entry.get("script") and entry.get("command"):
+        raise click.ClickException(
+            "Both script and command are set. Edit this key in YAML."
+        )
+    entry["label"] = click.prompt("Label", default=entry.get("label") or None)
+    kind = click.prompt(
+        "Type",
+        type=click.Choice(["shell", "script", "clipboard"]),
+        default=entry.get("type") or "shell",
+    )
+    old = entry.pop("script", None) or entry.pop("command", None)
+    entry["type"] = kind
+    entry["command" if kind == "shell" else "script"] = click.prompt(
+        "Command", default=old or None, show_default=False
+    )
+    icon = click.prompt("Icon path (- for none)", default=entry.get("image") or "-")
+    if icon == "-":
+        entry.pop("image", None)
+    else:
+        entry["image"] = icon
+    buttons[slot] = entry
+    updated = yaml.safe_dump(config, sort_keys=False, allow_unicode=True)
+    try:
+        AjazzConfig.model_validate(yaml.safe_load(updated))
+    except ValueError as exc:
+        raise click.ClickException(
+            "Invalid button configuration. Check for duplicate labels."
+        ) from exc
+    if not click.confirm(
+        f"Save key {key}? YAML formatting will change. A backup will be kept."
+    ):
+        return
+    if path.read_bytes() != original:
+        raise click.ClickException(
+            "Config changed during editing. Reload before saving."
+        )
+    with NamedTemporaryFile(
+        dir=path.parent, prefix=".ajazz-backup-", delete=False
+    ) as backup:
+        backup.write(original)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        tmp.write(updated.encode())
+    Path(tmp.name).replace(path)
+    click.pause(f"Saved. Backup: {backup.name}. Restart the daemon to apply.")
+
+
 @cli.command()
 @click.argument("action", type=click.Choice(["start", "stop", "restart", "status"]))
 def daemon(action):
@@ -110,6 +327,8 @@ def daemon(action):
         console.print(f"Daemon status: [green]{status}[/green]")
         return
 
+    if action in ("start", "restart") and not supports_driver():
+        raise click.ClickException("Custom layouts are offline only.")
     if action == "start":
         try:
             proc = subprocess.Popen(
@@ -297,9 +516,7 @@ def test(button_id):
 @click.option("--icon", help="Optional path to .png icon file")
 def set(button_id, label, command, button_type, icon):
     """Add or update a button in buttons.yaml."""
-    if not 1 <= button_id <= 15:
-        console.print(f"[red]Error: button_id must be 1–15, got {button_id}[/red]")
-        sys.exit(1)
+    check_key(button_id)
 
     # Read or initialize config
     config = {"buttons": {}}
@@ -345,7 +562,7 @@ def set(button_id, label, command, button_type, icon):
 
     # Restart daemon if running
     status = get_daemon_status()
-    if "running" in status:
+    if "running" in status and supports_driver():
         console.print("[cyan]Restarting daemon to apply changes...[/cyan]")
         subprocess.run(
             ["python3", str(PROJECT_DIR / "cli.py"), "daemon", "restart"],
@@ -363,9 +580,7 @@ def set(button_id, label, command, button_type, icon):
 @click.argument("button_id", type=int)
 def remove(button_id):
     """Remove a button from buttons.yaml."""
-    if not 1 <= button_id <= 15:
-        console.print(f"[red]Error: button_id must be 1–15, got {button_id}[/red]")
-        sys.exit(1)
+    check_key(button_id)
 
     if not CONFIG_FILE.exists():
         console.print("[red]buttons.yaml not found. No button to remove.[/red]")
@@ -397,7 +612,7 @@ def remove(button_id):
 
     # Restart daemon if running
     status = get_daemon_status()
-    if "running" in status:
+    if "running" in status and supports_driver():
         console.print("[cyan]Restarting daemon to apply changes...[/cyan]")
         subprocess.run(
             ["python3", str(PROJECT_DIR / "cli.py"), "daemon", "restart"],
@@ -442,6 +657,8 @@ def show_config():
 @config.command()
 def validate():
     """Validate buttons.yaml syntax and structure."""
+    from config_models import AjazzConfig
+
     try:
         with open(CONFIG_FILE) as f:
             config_data = yaml.safe_load(f)
@@ -541,9 +758,7 @@ def image():
 )
 def set_image(button_id, url, file_path, generate):
     """Set button image from URL, local file, or AI-generated prompt."""
-    if not 1 <= button_id <= 15:
-        console.print(f"[red]Error: button_id must be 1–15, got {button_id}[/red]")
-        sys.exit(1)
+    check_key(button_id)
 
     # Validate that exactly one source is provided
     sources = sum([bool(url), bool(file_path), bool(generate)])
@@ -564,6 +779,8 @@ def set_image(button_id, url, file_path, generate):
         else:  # generate
             console.print(f"[cyan]Generating image: '{generate}'...[/cyan]")
             source = f"generate:{generate}"
+
+        from image_engine import process_image
 
         image_path = process_image(source, button_id)
         console.print(f"[green]✓ Image processed: {image_path}[/green]")
@@ -589,7 +806,7 @@ def set_image(button_id, url, file_path, generate):
 
         # Restart daemon if running
         status = get_daemon_status()
-        if "running" in status:
+        if "running" in status and supports_driver():
             console.print("[cyan]Restarting daemon to apply image...[/cyan]")
             subprocess.run(
                 ["python3", str(PROJECT_DIR / "cli.py"), "daemon", "restart"],
@@ -614,9 +831,7 @@ def set_image(button_id, url, file_path, generate):
 @click.argument("button_id", type=int)
 def clear(button_id):
     """Remove image from button."""
-    if not 1 <= button_id <= 15:
-        console.print(f"[red]Error: button_id must be 1–15, got {button_id}[/red]")
-        sys.exit(1)
+    check_key(button_id)
 
     if not CONFIG_FILE.exists():
         console.print("[yellow]buttons.yaml not found[/yellow]")
@@ -640,7 +855,7 @@ def clear(button_id):
 
     # Restart daemon if running
     status = get_daemon_status()
-    if "running" in status:
+    if "running" in status and supports_driver():
         console.print("[cyan]Restarting daemon...[/cyan]")
         subprocess.run(
             ["python3", str(PROJECT_DIR / "cli.py"), "daemon", "restart"],
@@ -654,9 +869,7 @@ def clear(button_id):
 @click.argument("button_id", type=int)
 def show_image(button_id):
     """Show image path for button."""
-    if not 1 <= button_id <= 15:
-        console.print(f"[red]Error: button_id must be 1–15, got {button_id}[/red]")
-        sys.exit(1)
+    check_key(button_id)
 
     buttons = read_config()
     if button_id not in buttons:

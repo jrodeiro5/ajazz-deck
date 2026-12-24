@@ -30,22 +30,32 @@ class ButtonConfig(BaseModel):
         return values
 
 
+class DeckLayout(BaseModel):
+    """Logical grid; the USB driver still targets the 5 × 3 AKP153."""
+
+    model_config = ConfigDict(extra="forbid")
+    columns: int = Field(5, ge=1, le=12, strict=True)
+    rows: int = Field(3, ge=1, le=8, strict=True)
+
+    @property
+    def size(self) -> int:
+        return self.rows * self.columns
+
+
 class AjazzConfig(BaseModel):
-    """Complete AJAZZ AKP153 configuration."""
+    """Button assignments in row-major order."""
 
-    buttons: dict[int, ButtonConfig] = Field(
-        default_factory=dict,
-        description="Button configurations indexed by button ID (1-15)",
-    )
+    layout: DeckLayout = Field(default_factory=DeckLayout)
+    buttons: dict[int, ButtonConfig] = Field(default_factory=dict)
 
-    @field_validator("buttons")
-    @classmethod
-    def validate_button_ids(cls, v):
-        """Validate button IDs are within valid range."""
-        for button_id in v.keys():
-            if not 1 <= button_id <= 15:
-                raise ValueError(f"Button ID {button_id} must be between 1 and 15")
-        return v
+    @model_validator(mode="after")
+    def validate_button_ids(self):
+        for key in self.buttons:
+            if not 1 <= key <= self.layout.size:
+                raise ValueError(
+                    f"Button ID {key} must be between 1 and {self.layout.size}"
+                )
+        return self
 
     @field_validator("buttons")
     @classmethod

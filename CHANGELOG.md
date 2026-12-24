@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
 ### Added
+
+- FastMCP 4.2 skill discovery and three read-only tools: `get_layout`,
+  `get_button` and `validate_config`. Existing clients can still use the tools.
+- Configurable offline layouts, keyboard navigation and optional focus transitions.
+
+- `ajazz tui` shows the 15 keys in physical order. Edit assignments without
+  running commands or connecting a device. Saving keeps a local backup.
+- CLI help no longer imports the image engine or configuration models.
 
 - **Button configuration CLI commands**
   - `ajazz button set <id>` — Add/update button with label, command, type,
@@ -32,9 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `.env.example` updated with clear placeholder format
   - `.mcp.json.example` updated with `env` field example
   - Note that `.mcp.json` `env` field takes priority for MCP/Claude Code users
+- **Standalone macOS demo** (`examples/macos/Deck.swift`): render 15 tiles,
+  preview PNGs offline, tap to count and hold to reset.
+- **Experimental Linux HID probe**: dry run by default; pass `--device` for
+  hardware tests with 1024-byte reports. The SDK daemon is unchanged.
 - **Raw HID research archive** (`research/hid-protocol/`)
   - Documents confirmed working protocol commands for AKP153E firmware V3.AKP153E.01.002
-  - Captures unresolved `set_image` protocol with open hypotheses for future investigation
+  - Documents a working AKP153E rev. 2 image upload on macOS alongside the earlier failed Linux probe
   - Includes standalone `probe.py` script for hardware testing without SDK
 
 ### Changed
