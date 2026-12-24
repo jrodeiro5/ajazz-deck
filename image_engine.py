@@ -9,12 +9,25 @@ import httpx
 from dotenv import load_dotenv
 from PIL import Image
 
+PROJECT_DIR = Path(__file__).parent.resolve()
+# Read before load_dotenv so every entry point picks the same profile.
+CONFIG_FILE = Path(os.getenv("AJAZZ_CONFIG", PROJECT_DIR / "buttons.yaml")).resolve()
+
 # Load .env file
 load_dotenv()
 
 TARGET_SIZE = (96, 96)  # AKP153 native key format
-ICONS_DIR = Path("icons")
-ICONS_DIR.mkdir(exist_ok=True)
+
+
+def icons_dir(config: Path) -> Path:
+    """Keep each profile's icons apart so one cannot overwrite another's."""
+    if config == PROJECT_DIR / "buttons.yaml":
+        return PROJECT_DIR / "icons"
+    return config.with_name(f"{config.name}.icons")
+
+
+ICONS_DIR = icons_dir(CONFIG_FILE)
+ICONS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def download_from_url(url: str, button_id: int) -> str:
@@ -77,8 +90,13 @@ def generate_from_prompt(prompt: str, button_id: int) -> str:
         ),
     )
 
-    # Extract image from response (base64-encoded)
-    encoded_data = response.candidates[0].content.parts[0].inline_data.data
+    for part in response.parts or ():
+        blob = part.inline_data
+        if blob and blob.data and (blob.mime_type or "").startswith("image/"):
+            encoded_data = blob.data
+            break
+    else:
+        raise ValueError("Gemini returned no image")
     if isinstance(encoded_data, str):
         image_data = base64.b64decode(encoded_data)
     else:
@@ -105,7 +123,7 @@ def process_image(source: str, button_id: int) -> str:
         button_id: Button number (1-15)
 
     Returns:
-        Path to processed image file saved to icons/{button_id}.png
+        Path to processed image file saved to ICONS_DIR/{button_id}.png
 
     Raises:
         ValueError: If source format is invalid or required config missing

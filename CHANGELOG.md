@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.0] - 2026-12-24
 
+### Breaking
+
+- The MCP server is read-only by default. Set `AJAZZ_MCP_ADMIN=1` to register the
+  tools that change buttons, control the daemon or read logs.
+- Profiles selected with `AJAZZ_CONFIG` store new icons in `<config name>.icons/`
+  next to the file. The default profile still uses `icons/`.
+
 ### Added
 
 - FastMCP 4.2 skill discovery and three read-only tools: `get_layout`,

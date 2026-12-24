@@ -167,7 +167,7 @@ def read_key(timeout=None):
         termios.tcsetattr(fd, termios.TCSANOW, settings)
 
 
-def deck_view(deck, selected, accent=AJAZZ_RED):
+def deck_view(deck, selected, accent=AJAZZ_RED, height=None):
     from rich import box
     from rich.console import Group
 
@@ -182,7 +182,11 @@ def deck_view(deck, selected, accent=AJAZZ_RED):
     )
     for _ in range(layout.columns):
         grid.add_column(ratio=1, no_wrap=True)
-    for start in range(1, layout.size + 1, layout.columns):
+    # Each row takes 3 lines; borders, title, detail and hint take 4.
+    visible = max(1, min(layout.rows, (height - 4) // 3)) if height else layout.rows
+    top = max(0, (selected - 1) // layout.columns + 1 - visible)
+    for row in range(top, top + visible):
+        start = row * layout.columns + 1
         cells = []
         for key in range(start, start + layout.columns):
             button = deck.buttons.get(key)
@@ -203,7 +207,12 @@ def deck_view(deck, selected, accent=AJAZZ_RED):
         f"{layout.columns} × {layout.rows}     {len(deck.buttons)}/{layout.size} assigned",
         style="#b6c8df",
     )
-    detail = Text(f" Key {selected} · ", style=f"bold {AJAZZ_RED}")
+    detail = Text(
+        f" Key {selected} · ",
+        style=f"bold {AJAZZ_RED}",
+        no_wrap=True,
+        overflow="ellipsis",
+    )
     detail.append(
         (current.label or "Unlabeled") if current else "Unassigned", style="bold white"
     )
@@ -288,7 +297,10 @@ def tui(no_motion, python_only):
             "h": -1,
         }
         with Live(
-            deck_view(deck, selected), console=console, screen=True, auto_refresh=False
+            deck_view(deck, selected, height=console.height),
+            console=console,
+            screen=True,
+            auto_refresh=False,
         ) as live:
             while True:
                 char = read_key()
@@ -308,10 +320,15 @@ def tui(no_motion, python_only):
                 selected = dest
                 if not no_motion and "NO_COLOR" not in os.environ:
                     for color in ("#ffffff", "#ffb6b8"):
-                        live.update(deck_view(deck, selected, color), refresh=True)
+                        live.update(
+                            deck_view(deck, selected, color, console.height),
+                            refresh=True,
+                        )
                         if select.select([sys.stdin], [], [], 0.035)[0]:
                             break
-                live.update(deck_view(deck, selected), refresh=True)
+                live.update(
+                    deck_view(deck, selected, height=console.height), refresh=True
+                )
         if char == "e":
             edit_key(selected)
         deck = read_config(as_model=True)

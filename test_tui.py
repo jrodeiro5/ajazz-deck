@@ -46,6 +46,17 @@ def test_tui():
             assert runner.invoke(cli.cli, ["daemon", "start"]).exit_code == 1
 
 
+def test_small_terminal():
+    from config_models import AjazzConfig
+
+    deck = AjazzConfig.model_validate({"layout": {"columns": 5, "rows": 8}})
+    for selected in (1, 23, 40):
+        out = StringIO()
+        cli.Console(file=out, width=100).print(cli.deck_view(deck, selected, height=24))
+        assert f"▶{selected:02}" in out.getvalue() and "Quit" in out.getvalue()
+        assert len(out.getvalue().splitlines()) <= 24
+
+
 def test_welcome():
     snapshot = CliRunner().invoke(cli.cli, [])
     assert snapshot.exit_code == 0 and "ajazz tui" in snapshot.output
@@ -82,4 +93,5 @@ def test_queued_keys():
 if __name__ == "__main__":
     test_tui()
     test_queued_keys()
+    test_small_terminal()
     test_welcome()

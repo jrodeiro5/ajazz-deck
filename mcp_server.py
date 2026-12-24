@@ -1,16 +1,17 @@
-#!/usr/bin/env python3
 """FastMCP server for AJAZZ AKP153 macro pad control."""
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
+import httpx
 import yaml
 from fastmcp import FastMCP, Skill
 from fastmcp.skills.provider import SkillCatalogProvider
+from pydantic import ValidationError
 
 from config_models import AjazzConfig, ButtonConfig, DeckLayout
-from image_engine import process_image
 
 # Paths
 PROJECT_DIR = Path(__file__).parent.resolve()
@@ -38,7 +39,7 @@ mcp = FastMCP(
     ],
     instructions="""
     Controls the AJAZZ AKP153 macro pad daemon.
-    Use set_button to configure physical buttons with shell commands.
+    Read-only by default. Only admin mode can configure or run actions.
     Always check daemon_status before starting.
     After set_button, daemon auto-restarts if it was running.
     """,
@@ -52,7 +53,8 @@ def _read_config() -> dict:
     """Read buttons.yaml configuration."""
     if not CONFIG_FILE.exists():
         return {"buttons": {}}
-    return yaml.safe_load(CONFIG_FILE.read_text()) or {"buttons": {}}
+    config = yaml.safe_load(CONFIG_FILE.read_text())
+    return {"buttons": {}} if config is None else config
 
 
 def _write_config(config: dict) -> None:
@@ -77,7 +79,8 @@ def _daemon_running() -> tuple[bool, int | None]:
 def _run_cli(*args) -> str:
     """Run cli.py command and return output."""
     result = subprocess.run(
-        ["python3", str(PROJECT_DIR / "cli.py")] + list(args),
+        [sys.executable, str(PROJECT_DIR / "cli.py"), *args],
+        check=True,
         capture_output=True,
         text=True,
         cwd=PROJECT_DIR,
@@ -145,7 +148,6 @@ def list_buttons() -> dict:
     return {"count": len(buttons), "buttons": buttons}
 
 
-@mcp.tool()
 def set_button(
     button_id: int,
     label: str,
@@ -179,14 +181,18 @@ def set_button(
 
     try:
         ButtonConfig(**entry)
-    except Exception as e:
-        return f"Error: Invalid button configuration: {e}"
+    except ValidationError:
+        return "Error: Invalid button configuration"
 
     config["buttons"][button_id] = entry
     _write_config(config)
 
-    was_running = _layout() == DeckLayout() and _daemon_running()[0]
-    if was_running:
+    if _layout() != DeckLayout():
+        return (
+            f"Button {button_id} configured: '{label}' → {command}\n"
+            f"Custom layouts are offline only. Daemon unchanged."
+        )
+    if _daemon_running()[0]:
         _run_cli("daemon", "restart")
         return (
             f"Button {button_id} configured: '{label}' → {command}\n"
@@ -198,7 +204,6 @@ def set_button(
     )
 
 
-@mcp.tool()
 def remove_button(button_id: int) -> str:
     """Remove a button configuration from the AKP153."""
     config = _read_config()
@@ -226,7 +231,6 @@ def daemon_status() -> dict:
     }
 
 
-@mcp.tool()
 def daemon_start() -> str:
     """Start the AKP153 daemon."""
     if _layout() != DeckLayout():
@@ -241,7 +245,6 @@ def daemon_start() -> str:
     return _run_cli("daemon", "start")
 
 
-@mcp.tool()
 def daemon_stop() -> str:
     """Stop the AKP153 daemon."""
     running, _ = _daemon_running()
@@ -250,7 +253,6 @@ def daemon_stop() -> str:
     return _run_cli("daemon", "stop")
 
 
-@mcp.tool()
 def set_button_image_from_url(button_id: int, url: str) -> dict:
     """Download image from URL and set as button icon.
 
@@ -265,6 +267,8 @@ def set_button_image_from_url(button_id: int, url: str) -> dict:
         return {"error": f"button_id outside layout, got {button_id}"}
 
     try:
+        from image_engine import process_image
+
         image_path = process_image(url, button_id)
 
         config = _read_config()
@@ -285,11 +289,10 @@ def set_button_image_from_url(button_id: int, url: str) -> dict:
             "image_path": image_path,
             "daemon_restarted": was_running,
         }
-    except Exception as e:
-        return {"error": str(e)}
+    except (OSError, ValueError, httpx.HTTPError, yaml.YAMLError):
+        return {"error": "Could not download or save the button image"}
 
 
-@mcp.tool()
 def set_button_image_from_prompt(button_id: int, prompt: str) -> dict:
     """Generate button icon with Gemini AI from text description.
 
@@ -303,8 +306,12 @@ def set_button_image_from_prompt(button_id: int, prompt: str) -> dict:
     if not 1 <= button_id <= _layout().size:
         return {"error": f"button_id outside layout, got {button_id}"}
 
+    from google.genai.errors import APIError
+
     try:
         source = f"generate:{prompt}"
+        from image_engine import process_image
+
         image_path = process_image(source, button_id)
 
         config = _read_config()
@@ -325,11 +332,10 @@ def set_button_image_from_prompt(button_id: int, prompt: str) -> dict:
             "image_path": image_path,
             "daemon_restarted": was_running,
         }
-    except Exception as e:
-        return {"error": str(e)}
+    except (APIError, OSError, ValueError, httpx.HTTPError, yaml.YAMLError):
+        return {"error": "Could not generate or save the button image"}
 
 
-@mcp.tool()
 def clear_button_image(button_id: int) -> dict:
     """Remove image from button.
 
@@ -365,13 +371,27 @@ def clear_button_image(button_id: int) -> dict:
     }
 
 
-@mcp.tool()
 def get_logs(lines: int = 20) -> str:
     """Get the last N lines from the daemon log file."""
     if not LOG_FILE.exists():
         return "No log file found. Start the daemon first."
     log_lines = LOG_FILE.read_text().splitlines()
     return "\n".join(log_lines[-lines:])
+
+
+# Register privileged tools only when the server operator explicitly opts in.
+if os.getenv("AJAZZ_MCP_ADMIN") == "1":
+    for action in (
+        set_button,
+        remove_button,
+        daemon_start,
+        daemon_stop,
+        set_button_image_from_url,
+        set_button_image_from_prompt,
+        clear_button_image,
+        get_logs,
+    ):
+        mcp.tool()(action)
 
 
 def main():

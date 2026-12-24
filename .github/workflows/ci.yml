@@ -27,7 +27,7 @@ jobs:
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
 
       - name: Install dependencies
-        run: uv sync --dev
+        run: uv sync --locked --dev
 
       - name: Ruff lint
         run: uv run ruff check .
@@ -35,8 +35,14 @@ jobs:
       - name: Ruff format check
         run: uv run ruff format --check .
 
+      - name: Check configuration types and unreachable code
+        run: |
+          uv run --locked pyrefly check config_models.py
+          uv run --locked vulture *.py research/hid-protocol/*.py --min-confidence 100 --ignore-names cls
+
       - name: Check MCP tools and skill discovery
-        run: uv run python test_mcp.py
+        run: uv run --locked python test_mcp.py
+        timeout-minutes: 2
 
       - name: Check terminal layout and editing
         run: uv run python test_tui.py

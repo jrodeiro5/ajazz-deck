@@ -59,3 +59,4 @@ PUSH.md
 # Artefactos locales de agentes (no versionar)
 .omo/
 .claude/settings.local.json
+research/firmware-security/

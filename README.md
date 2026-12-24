@@ -218,7 +218,7 @@ clear_button_image(button_id=3)
 
 - **Image Format**: PNG (converted internally to JPEG for device)
 - **Dimensions**: 96×96 pixels (auto-resized)
-- **Storage**: Icons saved to `icons/{button_id}.png`
+- **Storage**: Icons saved to `icons/{button_id}.png`, or `<config name>.icons/` next to a profile set with `AJAZZ_CONFIG`
 - **Generation vs. Display**: Images are generated and saved successfully, but will only display on the physical AKP153 device when the daemon is running and the device is connected. The generation process always succeeds; device display depends on daemon state.
 
 ## API Keys & Image Generation
@@ -274,7 +274,11 @@ Control the AKP153 macro pad programmatically from Claude Code, Windsurf, or Zed
 
 FastMCP 4.2 clients can load `skill://ajazz-deck/SKILL.md` on demand.
 Check the catalog with `uv run fastmcp list mcp_server.py --skills`.
-Tools remain available to clients without skill discovery.
+The default server registers only `get_layout`, `get_button`, `list_buttons`,
+`validate_config` and `daemon_status`. Assignments may contain command text:
+use a trusted client even for read access. To allow changes, logs and daemon
+control, start a separate trusted process with `AJAZZ_MCP_ADMIN=1 ajazz-mcp`.
+This grants all 13 tools to every client of that process, not per-call approval.
 
 ### Generate a local client and skill
 
@@ -291,7 +295,7 @@ uv run --frozen python "$out/ajazz.py" --help
 Keep the two files together. Run the generated commands from the checkout
 so the client can locate `mcp_server.py`. Regenerate after tool changes.
 Review commands before assigning them to hardware keys. The generated skill
-describes the same 13 tools; it does not limit their permissions.
+describes the tools available at generation time; it does not enforce permissions.
 
 ### MCP Setup
 
