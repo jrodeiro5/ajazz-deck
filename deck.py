@@ -350,7 +350,7 @@ def main() -> None:
     # Startup banner
     logger.info(
         "ajazz-deck v{ver} | device={fw} | buttons={n}",
-        ver="0.2.0",
+        ver="0.3.0",
         fw=device.firmware_version,
         n=len(buttons),
     )
