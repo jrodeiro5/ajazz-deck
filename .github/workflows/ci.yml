@@ -50,6 +50,9 @@ jobs:
       - name: Check raw HID image reports without hardware
         run: uv run python research/hid-protocol/test_probe.py
 
+      - name: Check raw HID key events and reconnect without hardware
+        run: uv run python test_mac_hid.py
+
       - name: Check image_engine imports
         run: uv run python3 -c "from image_engine import process_image; print('✓ image_engine OK')"
 

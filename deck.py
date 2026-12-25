@@ -13,14 +13,19 @@ import shlex
 import subprocess
 import time
 
-import pyudev
 import yaml
 from loguru import logger
-from StreamDock.DeviceManager import DeviceManager
-from StreamDock.Devices.StreamDock import StreamDock
-from StreamDock.InputTypes import EventType
 
 from config_models import ButtonConfig, DeckLayout
+
+MACOS = sys.platform == "darwin"
+if MACOS:  # The vendored SDK has no macOS library.
+    from mac_hid import RawDeck as StreamDock
+else:
+    import pyudev
+    from StreamDock.DeviceManager import DeviceManager
+    from StreamDock.Devices.StreamDock import StreamDock
+    from StreamDock.InputTypes import EventType
 
 # Paths
 PROJECT_DIR = Path(__file__).parent
@@ -46,7 +51,7 @@ logger.add(
     format="{time:YYYY-MM-DD HH:mm:ss} [{level}] {message}",
 )
 
-# Global reconnect event for udev hotplug
+# Set when the deck must be opened again (udev hotplug, or a lost device on macOS)
 _reconnect_event = threading.Event()
 
 
@@ -121,7 +126,12 @@ def load_config(config_file: str | Path = CONFIG_FILE) -> dict[int, dict]:
 
 
 def find_device() -> StreamDock:
-    """Find and open AJAZZ via the Mirabox StreamDock SDK."""
+    """Find and open the deck: raw HID on macOS, StreamDock SDK elsewhere."""
+    if MACOS:
+        device = StreamDock.find()
+        logger.info(f"Connected to {device.path}")
+        return device
+
     manager = DeviceManager()
     devices = manager.enumerate()
 
@@ -142,7 +152,7 @@ def connect_with_retry() -> StreamDock:
         try:
             return find_device()
         except Exception as e:
-            wait = min(2**attempt, 60)
+            wait = min(2**attempt, 5 if MACOS else 60)
             logger.warning(
                 "Device not found (attempt {a}): {e}. Retry in {w}s",
                 a=attempt + 1,
@@ -275,6 +285,34 @@ def execute_command(command: str, use_shell: bool = False) -> None:
         logger.error(f"Error executing command: {e}")
 
 
+def run_button(buttons: dict, button_id: int) -> None:
+    """Run the action assigned to a pressed key."""
+    if button_id not in buttons:
+        logger.debug(f"Unmapped button {button_id}")
+        return
+
+    button_config = buttons[button_id]
+    button_label = button_config.get("label", f"Button {button_id}")
+    command = button_config.get("script") or button_config.get("command")
+    button_type = button_config.get("type", "shell")
+
+    if not command:
+        logger.warning(f"Button {button_id} has no script or command defined")
+        return
+
+    logger.info(f"Button {button_id} pressed ({button_label})")
+    use_shell = button_type in ("clipboard", "script")
+    execute_command(command, use_shell=use_shell)
+
+
+def listen(device: StreamDock, buttons: dict) -> None:
+    """Run assigned actions when keys are pressed."""
+    if MACOS:
+        device.listen(lambda key: run_button(buttons, key), _reconnect_event.set)
+    else:
+        device.set_key_callback(make_button_callback(buttons))
+
+
 def make_button_callback(buttons: dict) -> callable:
     """Return a callback for the SDK's set_key_callback."""
 
@@ -290,23 +328,7 @@ def make_button_callback(buttons: dict) -> callable:
         if event.event_type != EventType.BUTTON or event.state != 1:
             return  # only trigger on press, ignore release
 
-        button_id = event.key.value  # integer 1-15
-        if button_id not in buttons:
-            logger.debug(f"Unmapped button {button_id}")
-            return
-
-        button_config = buttons[button_id]
-        button_label = button_config.get("label", f"Button {button_id}")
-        command = button_config.get("script") or button_config.get("command")
-        button_type = button_config.get("type", "shell")
-
-        if not command:
-            logger.warning(f"Button {button_id} has no script or command defined")
-            return
-
-        logger.info(f"Button {button_id} pressed ({button_label})")
-        use_shell = button_type in ("clipboard", "script")
-        execute_command(command, use_shell=use_shell)
+        run_button(buttons, event.key.value)  # integer 1-15
 
     return on_key
 
@@ -314,8 +336,8 @@ def make_button_callback(buttons: dict) -> callable:
 @logger.catch
 def main() -> None:
     """Main loop: open device via SDK, listen for button presses via callback."""
-    # Start udev monitor for hotplug detection
-    start_udev_monitor()
+    if not MACOS:
+        start_udev_monitor()
 
     logger.info("Loading config...")
     buttons = load_config()
@@ -323,7 +345,7 @@ def main() -> None:
 
     device = connect_with_retry()
     apply_button_images(device, buttons)
-    device.set_key_callback(make_button_callback(buttons))
+    listen(device, buttons)
 
     # Startup banner
     logger.info(
@@ -332,11 +354,12 @@ def main() -> None:
         fw=device.firmware_version,
         n=len(buttons),
     )
-    usb = usbipd_status()
-    if "attached" not in usb:
-        logger.warning("usbipd: {s}", s=usb)
-    else:
-        logger.info("usbipd: {s}", s=usb)
+    if not MACOS:
+        usb = usbipd_status()
+        if "attached" not in usb:
+            logger.warning("usbipd: {s}", s=usb)
+        else:
+            logger.info("usbipd: {s}", s=usb)
 
     logger.info("Listening for button presses...")
 
@@ -345,14 +368,14 @@ def main() -> None:
             # Check for udev hotplug reconnect signal
             if _reconnect_event.is_set():
                 _reconnect_event.clear()
-                logger.info("Reconnecting due to udev hotplug...")
+                logger.info("Reconnecting...")
                 try:
                     device.close()
                 except Exception:
                     pass
                 device = connect_with_retry()
                 apply_button_images(device, buttons)
-                device.set_key_callback(make_button_callback(buttons))
+                listen(device, buttons)
                 logger.info("Reconnected successfully")
 
             time.sleep(1)
@@ -360,8 +383,9 @@ def main() -> None:
         logger.info("Interrupted by user")
     finally:
         try:
-            device.set_key_callback(None)
-            time.sleep(0.1)
+            if not MACOS:
+                device.set_key_callback(None)
+                time.sleep(0.1)
             device.close()
             logger.info("Device closed successfully")
         except Exception as e:

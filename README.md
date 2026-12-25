@@ -32,23 +32,29 @@ Open the deck, assign a key and check the result. No hardware needed.
 | | |
 |---|---|
 | **Terminal editor** | Browse the grid with the arrow keys and edit any key. It never runs a command. |
-| **Linux daemon** | Runs your commands when you press a key and, on native Linux, starts when the deck is plugged in. |
+| **Daemon** | Runs your commands when you press a key, on Linux, WSL2 and macOS (beta). On native Linux it starts when the deck is plugged in. |
 | **Key icons** | From a URL, a local file or a Gemini prompt. |
 | **MCP server** | Read-only by default. Changes need `AJAZZ_MCP_ADMIN=1`. |
 | **macOS demo** | A Swift program that draws directly on an AKP153E rev. 2. |
 
 ## Quick start
 
-You need Linux (Ubuntu/Debian recommended) or WSL2 with usbipd, Python 3.12+,
-[uv](https://docs.astral.sh/uv/) and an AJAZZ AKP153 connected via USB.
-On a Mac, the editor works too, and there is a [separate demo](#macos-demo) for the deck.
+You need Python 3.12+, [uv](https://docs.astral.sh/uv/), an AJAZZ AKP153 connected
+via USB and one of these systems:
+
+| System | Editor and MCP | Run commands from the keys |
+|---|---|---|
+| Linux | ✅ | ✅ |
+| Windows with WSL2 and usbipd | ✅ | ✅ |
+| macOS | ✅ | Beta, AKP153E rev. 2 only |
+| Windows without WSL2 | — | — |
 
 ```bash
 # 1. Install
 git clone https://github.com/jrodeiro5/ajazz-deck
 cd ajazz-deck
 uv sync
-sudo ./install/udev/install.sh        # Linux: USB permissions and autostart
+sudo ./install/udev/install.sh        # Linux only: USB permissions and autostart
 
 # 2. Assign your keys
 cp buttons.example.yaml buttons.yaml
@@ -100,7 +106,7 @@ The native view is used when `ajazz-tui` is on your PATH; `--python` forces the 
 
 Saving writes a new YAML file and keeps the original beside it as a private
 `.ajazz-backup-*` file. Comments and formatting survive only in the backup.
-Restart the Linux daemon to pick up saved changes.
+Restart the daemon to pick up saved changes.
 
 <details>
 <summary><b>Motion, privacy and redirected output</b></summary>
@@ -137,8 +143,9 @@ flowchart LR
     UI["ajazz tui"] --> YAML["buttons.yaml"]
     CLI["ajazz button set"] --> YAML
     MCP["MCP server"] --> YAML
-    YAML -->|on start| D["Linux daemon"]
-    D --> SDK["StreamDock SDK"]
+    YAML -->|on start| D["Daemon"]
+    D -->|Linux, WSL2| SDK["StreamDock SDK"]
+    D -->|macOS: hidapi| Keys
     SDK --> Keys["15 physical keys"]
     Mac["Standalone Swift demo"] -->|IOKit| Keys
     Probe["Linux probe"] -.->|experimental hidapi| Keys
@@ -341,7 +348,7 @@ describes the tools available at generation time; it does not enforce permission
 
 <p align="center"><img src="assets/macos-keys.png" alt="The 15 key images drawn by the Swift demo, with a counter on each key" width="420"></p>
 
-The standalone Swift demo draws on an **AKP153E rev. 2** without the Linux daemon.
+The standalone Swift demo draws on an **AKP153E rev. 2** without the daemon.
 [Direct HID image upload](research/hid-protocol/README.md) was verified on all
 15 keys on macOS using 1024-byte reports and 95×95 JPEGs. It does not run shell
 commands, read your configuration or require the Linux SDK.
@@ -353,7 +360,7 @@ swiftc -O examples/macos/Deck.swift -o /tmp/ajazz-demo
 
 With other deck controllers stopped, run `/tmp/ajazz-demo --device` to clear the
 display and draw the counters. Tap a key to increment it or hold for 0.8 seconds
-to reset it. Stop with Ctrl-C. The Linux daemon still uses StreamDock; the
+to reset it. Stop with Ctrl-C. On Linux the daemon uses StreamDock; the
 [Linux probe](research/hid-protocol/README.md#linux-probe) tests the raw protocol
 separately.
 

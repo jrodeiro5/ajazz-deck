@@ -7,12 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **macOS daemon (beta)**: `ajazz daemon start` draws the icons from `buttons.yaml`
+  and runs the assigned commands on an AKP153E rev. 2, over direct HID.
+
 ### Changed
 
 - New logo, animated README header and reproducible terminal recordings (`assets/*.tape`).
 
 ### Fixed
 
+- The CLI starts the daemon with its own Python, so it works without activating the
+  environment.
 - `buttons.example.yaml` used `icon:` for key icons. The daemon reads `image:`.
 - README listed `ajazz image show`. The command is `ajazz image show-image`.
 
