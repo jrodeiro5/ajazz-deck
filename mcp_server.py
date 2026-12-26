@@ -12,6 +12,7 @@ from fastmcp.skills.provider import SkillCatalogProvider
 from pydantic import ValidationError
 
 from config_models import AjazzConfig, ButtonConfig, DeckLayout
+from procs import alive
 
 # Paths
 PROJECT_DIR = Path(__file__).parent.resolve()
@@ -55,14 +56,15 @@ def _read_config() -> dict:
     """Read buttons.yaml configuration."""
     if not CONFIG_FILE.exists():
         return {"buttons": {}}
-    config = yaml.safe_load(CONFIG_FILE.read_text())
+    config = yaml.safe_load(CONFIG_FILE.read_bytes())
     return {"buttons": {}} if config is None else config
 
 
 def _write_config(config: dict) -> None:
     """Write buttons.yaml configuration."""
     CONFIG_FILE.write_text(
-        yaml.dump(config, default_flow_style=False, allow_unicode=True)
+        yaml.dump(config, default_flow_style=False, allow_unicode=True),
+        encoding="utf-8",
     )
 
 
@@ -72,10 +74,9 @@ def _daemon_running() -> tuple[bool, int | None]:
         return False, None
     try:
         pid = int(PID_FILE.read_text().strip())
-        os.kill(pid, 0)  # Check if process exists
-        return True, pid
-    except (ProcessLookupError, ValueError):
+    except ValueError:
         return False, None
+    return (True, pid) if alive(pid) else (False, None)
 
 
 def _run_cli(*args) -> str:
@@ -84,7 +85,7 @@ def _run_cli(*args) -> str:
         [sys.executable, str(PROJECT_DIR / "cli.py"), *args],
         check=True,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         cwd=PROJECT_DIR,
     )
     return result.stdout.strip() or result.stderr.strip()
@@ -189,7 +190,7 @@ def set_button(
     config["buttons"][button_id] = entry
     _write_config(config)
 
-    if _layout() != DeckLayout():
+    if not _layout().has_driver:
         return (
             f"Button {button_id} configured: '{label}' → {command}\n"
             f"Custom layouts are offline only. Daemon unchanged."
@@ -214,7 +215,7 @@ def remove_button(button_id: int) -> str:
         return f"Button {button_id} is not configured."
     del buttons[button_id]
     _write_config(config)
-    was_running = _layout() == DeckLayout() and _daemon_running()[0]
+    was_running = _layout().has_driver and _daemon_running()[0]
     if was_running:
         _run_cli("daemon", "restart")
         return f"Button {button_id} removed. Daemon restarted."
@@ -235,7 +236,7 @@ def daemon_status() -> dict:
 
 def daemon_start() -> str:
     """Start the AKP153 daemon."""
-    if _layout() != DeckLayout():
+    if not _layout().has_driver:
         return "Custom layouts are offline only."
     running, pid = _daemon_running()
     if running:
@@ -281,7 +282,7 @@ def set_button_image_from_url(button_id: int, url: str) -> dict:
             config["buttons"][button_id]["image"] = image_path
         _write_config(config)
 
-        was_running = _layout() == DeckLayout() and _daemon_running()[0]
+        was_running = _layout().has_driver and _daemon_running()[0]
         if was_running:
             _run_cli("daemon", "restart")
 
@@ -324,7 +325,7 @@ def set_button_image_from_prompt(button_id: int, prompt: str) -> dict:
             config["buttons"][button_id]["image"] = image_path
         _write_config(config)
 
-        was_running = _layout() == DeckLayout() and _daemon_running()[0]
+        was_running = _layout().has_driver and _daemon_running()[0]
         if was_running:
             _run_cli("daemon", "restart")
 
@@ -362,7 +363,7 @@ def clear_button_image(button_id: int) -> dict:
     del buttons[button_id]["image"]
     _write_config(config)
 
-    was_running = _layout() == DeckLayout() and _daemon_running()[0]
+    was_running = _layout().has_driver and _daemon_running()[0]
     if was_running:
         _run_cli("daemon", "restart")
 
@@ -377,7 +378,7 @@ def get_logs(lines: int = 20) -> str:
     """Get the last N lines from the daemon log file."""
     if not LOG_FILE.exists():
         return "No log file found. Start the daemon first."
-    log_lines = LOG_FILE.read_text().splitlines()
+    log_lines = LOG_FILE.read_text(encoding="utf-8").splitlines()
     return "\n".join(log_lines[-lines:])
 
 

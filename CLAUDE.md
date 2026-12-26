@@ -5,7 +5,7 @@ in this repository.
 
 ## Project Overview
 
-**AJAZZ Deck** is a Linux/macOS daemon + CLI for the AJAZZ AKP153 macro pad.
+**AJAZZ Deck** is a Linux/macOS/Windows daemon + CLI for the AJAZZ AKP153 macro pad.
 It loads button configurations from YAML and executes shell commands or scripts
 when buttons are pressed.
 
@@ -100,7 +100,8 @@ Timeouts: 5s (safe mode), 10s (shell mode)
 - **mcp_server.py**: FastMCP server for Claude Code/Windsurf/Zed integration
 - **config_models.py**: Pydantic models for button and app configuration validation
 - **image_engine.py**: Image processing (URL download, local file, Gemini AI generation)
-- **mac_hid.py**: Direct HID backend for the macOS daemon (AKP153E rev. 2). Linux uses the SDK
+- **mac_hid.py**: Direct HID backend for macOS and Windows, with one `MODELS` entry per deck. Linux uses the SDK
+- **procs.py**: Process check that is safe on Windows, where `os.kill(pid, 0)` sends Ctrl+C
 - **research/hid-protocol/**: Raw HID reverse-engineering notes and probe script for
   AKP153E — do not modify production code based on these; they are research only
 
@@ -167,8 +168,11 @@ cat deck.pid
 # Validate config syntax
 python -c "import yaml; yaml.safe_load(open('buttons.yaml'))"
 
-# Check the macOS HID backend (no device needed)
+# Check the direct HID backend with every model (no device needed)
 python test_mac_hid.py
+
+# Real daemon against a virtual USB deck (needs a USB/IP client; CI runs it on Windows)
+python test_usbip.py path/to/usbip.exe 0300:3010
 
 # View logs (rotating handler, max 1MB per file)
 tail -f deck.log
@@ -358,7 +362,7 @@ package = true
 
 [tool.hatch.build.targets.wheel]
 only-packages = false
-include = ["/cli.py", "/deck.py", "/mcp_server.py", "/config_models.py", "/image_engine.py", "/mac_hid.py"]
+include = ["/cli.py", "/deck.py", "/mcp_server.py", "/config_models.py", "/image_engine.py", "/mac_hid.py", "/procs.py"]
 ```
 
 Result: `uv sync` builds the package and installs `ajazz` and `ajazz-mcp` entry points.

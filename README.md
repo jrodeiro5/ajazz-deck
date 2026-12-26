@@ -32,7 +32,7 @@ Open the deck, assign a key and check the result. No hardware needed.
 | | |
 |---|---|
 | **Terminal editor** | Browse the grid with the arrow keys and edit any key. It never runs a command. |
-| **Daemon** | Runs your commands when you press a key, on Linux, WSL2 and macOS (beta). On native Linux it starts when the deck is plugged in. |
+| **Daemon** | Runs your commands when you press a key, on Linux, WSL2, macOS (beta) and Windows (experimental). On native Linux it starts when the deck is plugged in. |
 | **Key icons** | From a URL, a local file or a Gemini prompt. |
 | **MCP server** | Read-only by default. Changes need `AJAZZ_MCP_ADMIN=1`. |
 | **macOS demo** | A Swift program that draws directly on an AKP153E rev. 2. |
@@ -46,8 +46,13 @@ via USB and one of these systems:
 |---|---|---|
 | Linux | ✅ | ✅ |
 | Windows with WSL2 and usbipd | ✅ | ✅ |
-| macOS | ✅ | Beta, AKP153E rev. 2 only |
-| Windows without WSL2 | — | — |
+| macOS | ✅ | Beta |
+| Windows without WSL2 | Experimental | Experimental, not tested with a physical deck |
+
+On macOS and Windows the daemon also knows the protocol of 28 other decks: the
+AKP153 rebrands (5 × 3) and the AKP03/N3 family (3 × 3, six keys with a display;
+knobs are ignored). Only the AKP153E rev. 2 was tested with real hardware. The
+list is `MODELS` in `mac_hid.py`. For a 3 × 3 deck set `layout: {columns: 3, rows: 3}`.
 
 ```bash
 # 1. Install
@@ -132,7 +137,7 @@ buttons:
 
 Select that file with `AJAZZ_CONFIG=/path/to/profile.yaml`. The editor accepts
 1–12 columns and 1–8 rows. This does not add USB drivers: the daemon only
-accepts 5 × 3 and the HID examples target the AKP153E rev. 2.
+accepts 5 × 3, plus 3 × 3 on macOS and Windows.
 
 </details>
 
@@ -145,7 +150,7 @@ flowchart LR
     MCP["MCP server"] --> YAML
     YAML -->|on start| D["Daemon"]
     D -->|Linux, WSL2| SDK["StreamDock SDK"]
-    D -->|macOS: hidapi| Keys
+    D -->|macOS, Windows: hidapi| Keys
     SDK --> Keys["15 physical keys"]
     Mac["Standalone Swift demo"] -->|IOKit| Keys
     Probe["Linux probe"] -.->|experimental hidapi| Keys

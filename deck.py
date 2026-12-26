@@ -17,9 +17,11 @@ import yaml
 from loguru import logger
 
 from config_models import ButtonConfig, DeckLayout
+from procs import alive
 
-MACOS = sys.platform == "darwin"
-if MACOS:  # The vendored SDK has no macOS library.
+WINDOWS = sys.platform == "win32"
+RAW_HID = WINDOWS or sys.platform == "darwin"
+if RAW_HID:  # The vendored SDK only has Linux libraries.
     from mac_hid import RawDeck as StreamDock
 else:
     import pyudev
@@ -51,7 +53,7 @@ logger.add(
     format="{time:YYYY-MM-DD HH:mm:ss} [{level}] {message}",
 )
 
-# Set when the deck must be opened again (udev hotplug, or a lost device on macOS)
+# Set when the deck must be opened again (udev hotplug, or a lost device on raw HID)
 _reconnect_event = threading.Event()
 
 
@@ -60,12 +62,11 @@ def check_single_instance() -> None:
     if PID_FILE.exists():
         try:
             old_pid = int(PID_FILE.read_text().strip())
-            # Check if process is still running
-            os.kill(old_pid, 0)
-            logger.error(f"Another instance (PID {old_pid}) is already running")
-            sys.exit(1)
-        except (ProcessLookupError, ValueError):
-            # Process doesn't exist or PID file corrupted, continue
+            if alive(old_pid):
+                logger.error(f"Another instance (PID {old_pid}) is already running")
+                sys.exit(1)
+        except ValueError:
+            # PID file corrupted, continue
             pass
 
     # Write our PID and register cleanup
@@ -76,8 +77,10 @@ def check_single_instance() -> None:
 check_single_instance()
 
 
-def load_config(config_file: str | Path = CONFIG_FILE) -> dict[int, dict]:
-    """Load button mappings from YAML config.
+def load_config(
+    config_file: str | Path = CONFIG_FILE,
+) -> tuple[DeckLayout, dict[int, dict]]:
+    """Load the layout and button mappings from YAML config.
 
     Supports both simple command strings and complex button objects:
     - Simple: button_id: "command string"
@@ -85,15 +88,16 @@ def load_config(config_file: str | Path = CONFIG_FILE) -> dict[int, dict]:
     """
     config_path = Path(config_file)
     try:
-        with open(config_path) as f:
+        with open(config_path, encoding="utf-8") as f:
             config = yaml.safe_load(f)
-        if DeckLayout.model_validate(config.get("layout", {})) != DeckLayout():
+        layout = DeckLayout.model_validate(config.get("layout", {}))
+        if not layout.has_driver:
             sys.exit(
                 "Custom layouts are offline only. The AKP153 requires 5 columns and 3 rows."
             )
         buttons = config.get("buttons", {})
-        if any(not 1 <= int(key) <= 15 for key in buttons):
-            sys.exit("AKP153 keys must be numbered 1–15.")
+        if any(not 1 <= int(key) <= layout.size for key in buttons):
+            sys.exit(f"Keys must be numbered 1–{layout.size}.")
 
         # Normalize button format: convert string commands to dict format
         normalized = {}
@@ -114,7 +118,7 @@ def load_config(config_file: str | Path = CONFIG_FILE) -> dict[int, dict]:
                 logger.error(f"Invalid config for button {button_id}: {e}")
                 sys.exit(1)
 
-        return normalized
+        return layout, normalized
     except FileNotFoundError:
         logger.error(
             "buttons.yaml not found. Run: cp buttons.example.yaml buttons.yaml"
@@ -125,11 +129,11 @@ def load_config(config_file: str | Path = CONFIG_FILE) -> dict[int, dict]:
         sys.exit(1)
 
 
-def find_device() -> StreamDock:
-    """Find and open the deck: raw HID on macOS, StreamDock SDK elsewhere."""
-    if MACOS:
-        device = StreamDock.find()
-        logger.info(f"Connected to {device.path}")
+def find_device(layout: DeckLayout) -> StreamDock:
+    """Find and open the deck: StreamDock SDK on Linux, raw HID elsewhere."""
+    if RAW_HID:
+        device = StreamDock.find(layout.columns, layout.rows)
+        logger.info(f"Connected to {device.model.name} at {device.path}")
         return device
 
     manager = DeviceManager()
@@ -145,14 +149,14 @@ def find_device() -> StreamDock:
     return device
 
 
-def connect_with_retry() -> StreamDock:
+def connect_with_retry(layout: DeckLayout) -> StreamDock:
     """Connect to device with exponential backoff retry."""
     attempt = 0
     while True:
         try:
-            return find_device()
+            return find_device(layout)
         except Exception as e:
-            wait = min(2**attempt, 5 if MACOS else 60)
+            wait = min(2**attempt, 5 if RAW_HID else 60)
             logger.warning(
                 "Device not found (attempt {a}): {e}. Retry in {w}s",
                 a=attempt + 1,
@@ -252,11 +256,16 @@ def execute_command(command: str, use_shell: bool = False) -> None:
             # For complex scripts with pipes (e.g., clipboard commands)
             logger.info(f"Executing script (shell): {command[:80]}...")
             result = subprocess.run(
-                ["bash", "-c", command], capture_output=True, text=True, timeout=10
+                command if WINDOWS else ["bash", "-c", command],
+                shell=WINDOWS,  # cmd.exe
+                capture_output=True,
+                text=True,
+                timeout=10,
             )
         else:
             # For safety: parse command without shell interpretation
-            cmd_parts = shlex.split(command)
+            # Windows splits the string itself; shlex would eat its backslashes.
+            cmd_parts = command if WINDOWS else shlex.split(command)
             logger.info(f"Executing command (safe): {command}")
             result = subprocess.run(
                 cmd_parts, capture_output=True, text=True, timeout=5
@@ -307,7 +316,7 @@ def run_button(buttons: dict, button_id: int) -> None:
 
 def listen(device: StreamDock, buttons: dict) -> None:
     """Run assigned actions when keys are pressed."""
-    if MACOS:
+    if RAW_HID:
         device.listen(lambda key: run_button(buttons, key), _reconnect_event.set)
     else:
         device.set_key_callback(make_button_callback(buttons))
@@ -336,14 +345,14 @@ def make_button_callback(buttons: dict) -> callable:
 @logger.catch
 def main() -> None:
     """Main loop: open device via SDK, listen for button presses via callback."""
-    if not MACOS:
+    if not RAW_HID:
         start_udev_monitor()
 
     logger.info("Loading config...")
-    buttons = load_config()
+    layout, buttons = load_config()
     logger.info(f"Configured buttons: {list(buttons.keys())}")
 
-    device = connect_with_retry()
+    device = connect_with_retry(layout)
     apply_button_images(device, buttons)
     listen(device, buttons)
 
@@ -354,7 +363,7 @@ def main() -> None:
         fw=device.firmware_version,
         n=len(buttons),
     )
-    if not MACOS:
+    if not RAW_HID:
         usb = usbipd_status()
         if "attached" not in usb:
             logger.warning("usbipd: {s}", s=usb)
@@ -373,7 +382,7 @@ def main() -> None:
                     device.close()
                 except Exception:
                     pass
-                device = connect_with_retry()
+                device = connect_with_retry(layout)
                 apply_button_images(device, buttons)
                 listen(device, buttons)
                 logger.info("Reconnected successfully")
@@ -383,7 +392,7 @@ def main() -> None:
         logger.info("Interrupted by user")
     finally:
         try:
-            if not MACOS:
+            if not RAW_HID:
                 device.set_key_callback(None)
                 time.sleep(0.1)
             device.close()
