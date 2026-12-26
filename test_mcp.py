@@ -61,6 +61,7 @@ async def check_stdio():
             args=[str(Path(mcp_server.__file__).resolve())],
             env={"AJAZZ_CONFIG": str(path), "AJAZZ_MCP_ADMIN": "0"},
             cwd=folder,
+            keep_alive=False,  # Windows cannot delete the folder of a live process.
         )
         async with Client(transport) as client:
             validation = await client.call_tool("validate_config", {})

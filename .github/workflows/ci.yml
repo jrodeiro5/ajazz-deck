@@ -16,6 +16,40 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: cargo test --locked --manifest-path tui/Cargo.toml
 
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+
+      - run: uv sync --locked --dev
+      - run: uv run python test_mac_hid.py
+      - run: uv run python test_tui.py
+      - run: uv run python test_mcp.py
+        timeout-minutes: 2
+      - run: cargo test --locked --manifest-path tui/Cargo.toml
+
+      - name: Install the USB/IP client
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'usbip.exe'
+          Invoke-WebRequest 'https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/USBip-0.9.8.1-x64.exe' -OutFile $setup
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne '38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a') { throw 'Checksum mismatch' }
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -notin 0, 3010) { throw "Setup exited with $($p.ExitCode)" }
+
+      # One deck per protocol variant.
+      - name: Run the daemon against virtual USB decks
+        shell: pwsh
+        run: |
+          foreach ($id in '0300:3010', '0300:1010', '0300:3002', '0300:1001') {
+            uv run python test_usbip.py "$env:ProgramFiles/USBip/usbip.exe" $id
+            if ($LASTEXITCODE) { exit 1 }
+          }
+
   lint:
     runs-on: ubuntu-latest
     name: Lint & Validation
