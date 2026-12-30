@@ -1,6 +1,6 @@
 [project]
 name = "ajazz-deck"
-version = "0.3.0"
+version = "0.4.0"
 description = "Terminal editor, daemon and MCP server for the AJAZZ AKP153 macro pad and its rebrands"
 readme = "README.md"
 license = "MIT"
