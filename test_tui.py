@@ -1,14 +1,12 @@
 """Offline smoke tests for the deck editor."""
 
 import os
-import pty
 import subprocess
 import sys
-import termios
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import yaml
 from click.testing import CliRunner
@@ -104,7 +102,29 @@ def test_welcome():
         key.assert_called_with(timeout=None)
 
 
+def test_windows_keys():
+    """Runs everywhere: the console module is a stand-in outside Windows."""
+    msvcrt = Mock()
+    msvcrt.getwch.side_effect = ["\xe0", "M", "\0", "H", "e", "\x04", "\x03"]
+    with (
+        patch.object(cli, "WINDOWS", True),
+        patch.dict(sys.modules, {"msvcrt": msvcrt}),
+    ):
+        assert [cli.read_key() for _ in range(4)] == ["\x1b[C", "\x1b[A", "e", "q"]
+        try:
+            cli.read_key()
+        except KeyboardInterrupt:
+            pass
+        else:
+            raise AssertionError("Ctrl+C ignored")
+        msvcrt.kbhit.return_value = False
+        assert cli.read_key(timeout=0.01) is None
+
+
 def test_queued_keys():
+    import pty
+    import termios
+
     master, slave = pty.openpty()
     try:
         initial = termios.tcgetattr(slave)
@@ -126,7 +146,9 @@ def test_queued_keys():
 
 if __name__ == "__main__":
     test_tui()
-    test_queued_keys()
+    test_windows_keys()
+    if sys.platform != "win32":
+        test_queued_keys()
     test_small_terminal()
     test_profile()
     test_welcome()

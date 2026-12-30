@@ -1,5 +1,7 @@
 """Configuration models for AJAZZ AKP153 button configuration."""
 
+import sys
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -31,7 +33,7 @@ class ButtonConfig(BaseModel):
 
 
 class DeckLayout(BaseModel):
-    """Logical grid; the USB driver still targets the 5 × 3 AKP153."""
+    """Logical grid. Only some grids have a USB driver; the others are offline only."""
 
     model_config = ConfigDict(extra="forbid")
     columns: int = Field(5, ge=1, le=12, strict=True)
@@ -40,6 +42,12 @@ class DeckLayout(BaseModel):
     @property
     def size(self) -> int:
         return self.rows * self.columns
+
+    @property
+    def has_driver(self) -> bool:
+        """5 × 3 everywhere. The SDK used on Linux has no 3 × 3 (AKP03) support here."""
+        grid = (self.columns, self.rows)
+        return grid == (5, 3) or (grid == (3, 3) and sys.platform != "linux")
 
 
 class AjazzConfig(BaseModel):

@@ -15,6 +15,10 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from procs import alive
+
+WINDOWS = sys.platform == "win32"
+
 # Paths
 PROJECT_DIR = Path(__file__).parent.resolve()
 PID_FILE = PROJECT_DIR / "deck.pid"
@@ -99,7 +103,7 @@ def read_config(*, as_model=False):
     from config_models import AjazzConfig
 
     try:
-        with open(CONFIG_FILE) as f:
+        with open(CONFIG_FILE, encoding="utf-8") as f:
             config_data = yaml.safe_load(f)
             config = AjazzConfig(**config_data)
             if as_model:
@@ -126,16 +130,38 @@ def get_daemon_status():
 
     try:
         pid = int(PID_FILE.read_text().strip())
-        os.kill(pid, 0)
-        return f"running (PID {pid})"
-    except (ProcessLookupError, ValueError, FileNotFoundError):
+    except (ValueError, FileNotFoundError):
         return "stopped"
+    return f"running (PID {pid})" if alive(pid) else "stopped"
+
+
+def spawn_daemon():
+    """Start deck.py in the background and wait until it has written its PID."""
+    proc = subprocess.Popen(
+        [sys.executable, str(PROJECT_DIR / "deck.py")],
+        cwd=PROJECT_DIR,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        # Windows: survive the closing of this terminal.
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    for _ in range(100):
+        if proc.poll() is not None:
+            break
+        if get_daemon_status() != "stopped":
+            return PID_FILE.read_text().strip()
+        time.sleep(0.1)
+    raise RuntimeError(f"The daemon did not start. See {LOG_FILE}")
 
 
 @click.group(invoke_without_command=True)
 @click.pass_context
 def cli(ctx):
     """AJAZZ AKP153 Macro Pad Controller"""
+    if WINDOWS:  # Pipes default to a legacy code page there.
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
     if ctx.invoked_subcommand is None:
         if not (sys.stdin.isatty() and console.is_terminal):
             console.print(Text(AJAZZ_BANNER, style=f"bold {AJAZZ_RED}"))
@@ -144,8 +170,36 @@ def cli(ctx):
             ctx.invoke(tui)
 
 
+def key_waiting(timeout):
+    """Return whether a key arrives before the timeout."""
+    if WINDOWS:
+        import msvcrt
+
+        end = time.monotonic() + timeout
+        while not msvcrt.kbhit():
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.005)
+        return True
+    import select
+
+    return bool(select.select([sys.stdin], [], [], timeout)[0])
+
+
 def read_key(timeout=None):
     """Read one terminal event without flushing keys typed during redraw."""
+    if WINDOWS:
+        import msvcrt
+
+        if timeout is not None and not key_waiting(timeout):
+            return None
+        key = msvcrt.getwch()
+        if key in ("\0", "\xe0"):  # Arrow keys arrive as two characters.
+            arrows = {"H": "\x1b[A", "P": "\x1b[B", "M": "\x1b[C", "K": "\x1b[D"}
+            return arrows.get(msvcrt.getwch(), "")
+        if key == "\x03":
+            raise KeyboardInterrupt
+        return "q" if key in ("\x04", "\x1a") else key
     import select
     import termios
     import tty
@@ -236,7 +290,7 @@ def deck_view(deck, selected, accent=AJAZZ_RED, height=None):
 def native_view(executable, deck, selected, no_motion):
     """Exchange display data only; never send button commands to the renderer."""
     import json
-    from tempfile import NamedTemporaryFile
+    from tempfile import TemporaryDirectory
 
     tiles = []
     for key in range(1, deck.layout.size + 1):
@@ -247,14 +301,14 @@ def native_view(executable, deck, selected, no_motion):
         label = button.label or "Unlabeled"
         detail = f"{label} · {button.type or 'shell'} · Icon: {button.image or '—'}"
         tiles.append([label, detail])
-    with NamedTemporaryFile(mode="w+") as session:
-        json.dump([deck.layout.columns, selected - 1, tiles, not no_motion], session)
-        session.flush()
-        result = subprocess.run([executable, "--session", session.name])
+    with TemporaryDirectory() as folder:  # Windows locks a file that is still open.
+        session = Path(folder) / "session.json"
+        state = [deck.layout.columns, selected - 1, tiles, not no_motion]
+        session.write_text(json.dumps(state))
+        result = subprocess.run([executable, "--session", str(session)])
         if result.returncode:
             raise click.ClickException("Native display failed. Try ajazz tui --python.")
-        session.seek(0)
-        action, key = session.read().split()
+        action, key = session.read_text().split()
     if action not in ("e", "q", "r") or not 1 <= int(key) <= deck.layout.size:
         raise click.ClickException("Invalid response from the native display.")
     return action, int(key)
@@ -267,7 +321,6 @@ def native_view(executable, deck, selected, no_motion):
 @click.option("--no-motion", is_flag=True, help="Disable the focus transition.")
 def tui(no_motion, python_only):
     """Browse and edit the grid without running button commands."""
-    import select
     import shutil
 
     from rich.live import Live
@@ -326,7 +379,7 @@ def tui(no_motion, python_only):
                             deck_view(deck, selected, color, console.height),
                             refresh=True,
                         )
-                        if select.select([sys.stdin], [], [], 0.035)[0]:
+                        if key_waiting(0.035):
                             break
                 live.update(
                     deck_view(deck, selected, height=console.height), refresh=True
@@ -343,7 +396,7 @@ def configured_layout():
     if not CONFIG_FILE.exists():
         return DeckLayout()
     try:
-        raw = yaml.safe_load(CONFIG_FILE.read_text()) or {}
+        raw = yaml.safe_load(CONFIG_FILE.read_bytes()) or {}
         return DeckLayout.model_validate(raw.get("layout", {}))
     except (OSError, ValueError, AttributeError, yaml.YAMLError) as exc:
         raise click.ClickException("Cannot read the deck layout") from exc
@@ -359,9 +412,7 @@ OFFLINE = "Custom layouts are offline only. Daemon unchanged."
 
 
 def supports_driver():
-    from config_models import DeckLayout
-
-    return configured_layout() == DeckLayout()
+    return configured_layout().has_driver
 
 
 def edit_key(key):
@@ -437,16 +488,10 @@ def daemon(action):
         raise click.ClickException("Custom layouts are offline only.")
     if action == "start":
         try:
-            proc = subprocess.Popen(
-                [sys.executable, str(PROJECT_DIR / "deck.py")],
-                cwd=PROJECT_DIR,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-            time.sleep(0.5)  # Let subprocess fully start and write its own PID
-            PID_FILE.write_text(str(proc.pid))
-            console.print(f"[green]Daemon started (PID {proc.pid})[/green]")
+            if get_daemon_status() != "stopped":
+                console.print("[yellow]Daemon already running[/yellow]")
+                return
+            console.print(f"[green]Daemon started (PID {spawn_daemon()})[/green]")
         except Exception as e:
             console.print(f"[red]Failed to start: {e}[/red]")
             sys.exit(1)
@@ -458,9 +503,9 @@ def daemon(action):
         try:
             pid = int(PID_FILE.read_text().strip())
             os.kill(pid, 15)  # SIGTERM
-            PID_FILE.unlink()
+            PID_FILE.unlink(missing_ok=True)
             console.print("[green]Daemon stopped[/green]")
-        except (ProcessLookupError, ValueError):
+        except (OSError, ValueError):
             console.print("[yellow]Daemon not running[/yellow]")
             PID_FILE.unlink(missing_ok=True)
 
@@ -472,7 +517,7 @@ def daemon(action):
                 old_pid = int(PID_FILE.read_text().strip())
                 os.kill(old_pid, 15)
                 # Don't unlink PID_FILE here; let the old process clean it up via atexit
-            except (ProcessLookupError, ValueError):
+            except (OSError, ValueError):
                 # Old process already gone, clean up the stale file
                 PID_FILE.unlink(missing_ok=True)
 
@@ -480,11 +525,9 @@ def daemon(action):
         # Check if the process is actually gone
         if old_pid:
             for _ in range(30):  # Wait up to 3 seconds
-                try:
-                    os.kill(old_pid, 0)  # Check if process exists (doesn't kill it)
-                    time.sleep(0.1)
-                except ProcessLookupError:
+                if not alive(old_pid):
                     break  # Process is gone
+                time.sleep(0.1)
 
         # Ensure PID file is gone before starting new daemon
         time.sleep(0.2)
@@ -492,15 +535,7 @@ def daemon(action):
 
         # Start
         try:
-            proc = subprocess.Popen(
-                [sys.executable, str(PROJECT_DIR / "deck.py")],
-                cwd=PROJECT_DIR,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-            time.sleep(0.5)  # Let subprocess fully start and write its own PID
-            console.print(f"[green]Daemon restarted (PID {proc.pid})[/green]")
+            console.print(f"[green]Daemon restarted (PID {spawn_daemon()})[/green]")
         except Exception as e:
             console.print(f"[red]Failed to restart: {e}[/red]")
             sys.exit(1)
@@ -595,7 +630,7 @@ def test(button_id):
             )
         else:
             subprocess.run(
-                shlex.split(command),
+                command if WINDOWS else shlex.split(command),
                 timeout=5,
                 capture_output=True,
             )
@@ -628,7 +663,7 @@ def set(button_id, label, command, button_type, icon):
     config = {"buttons": {}}
     if CONFIG_FILE.exists():
         try:
-            with open(CONFIG_FILE) as f:
+            with open(CONFIG_FILE, encoding="utf-8") as f:
                 config = yaml.safe_load(f) or {"buttons": {}}
         except Exception as e:
             console.print(f"[red]Error reading config: {e}[/red]")
@@ -657,7 +692,7 @@ def set(button_id, label, command, button_type, icon):
 
     # Write config
     try:
-        with open(CONFIG_FILE, "w") as f:
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             yaml.dump(config, f, default_flow_style=False, allow_unicode=True)
         console.print(
             f"[green]✓ Button {button_id} configured[/green]: {label} → {command}"
@@ -695,7 +730,7 @@ def remove(button_id):
         sys.exit(1)
 
     try:
-        with open(CONFIG_FILE) as f:
+        with open(CONFIG_FILE, encoding="utf-8") as f:
             config = yaml.safe_load(f) or {"buttons": {}}
     except Exception as e:
         console.print(f"[red]Error reading config: {e}[/red]")
@@ -711,7 +746,7 @@ def remove(button_id):
 
     # Write config
     try:
-        with open(CONFIG_FILE, "w") as f:
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             yaml.dump(config, f, default_flow_style=False, allow_unicode=True)
         console.print(f"[green]✓ Button {button_id} removed[/green]")
     except Exception as e:
@@ -768,7 +803,7 @@ def validate():
     from config_models import AjazzConfig
 
     try:
-        with open(CONFIG_FILE) as f:
+        with open(CONFIG_FILE, encoding="utf-8") as f:
             config_data = yaml.safe_load(f)
             AjazzConfig(**config_data)
         console.print("[green]✓ Configuration is valid[/green]")
@@ -811,7 +846,7 @@ def status():
         return
 
     try:
-        log_content = LOG_FILE.read_text()
+        log_content = LOG_FILE.read_text(encoding="utf-8")
         log_lines = log_content.strip().split("\n")
 
         # Look for latest "Connected to" line
@@ -896,7 +931,7 @@ def set_image(button_id, url, file_path, generate):
         # Update buttons.yaml with image path
         config = {"buttons": {}}
         if CONFIG_FILE.exists():
-            with open(CONFIG_FILE) as f:
+            with open(CONFIG_FILE, encoding="utf-8") as f:
                 config = yaml.safe_load(f) or {"buttons": {}}
 
         if button_id not in config.get("buttons", {}):
@@ -908,7 +943,7 @@ def set_image(button_id, url, file_path, generate):
         else:
             config["buttons"][button_id]["image"] = image_path
 
-        with open(CONFIG_FILE, "w") as f:
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             yaml.dump(config, f, default_flow_style=False, allow_unicode=True)
         console.print("[green]✓ Updated buttons.yaml[/green]")
 
@@ -947,7 +982,7 @@ def clear(button_id):
         console.print("[yellow]buttons.yaml not found[/yellow]")
         return
 
-    config = yaml.safe_load(CONFIG_FILE.read_text()) or {"buttons": {}}
+    config = yaml.safe_load(CONFIG_FILE.read_bytes()) or {"buttons": {}}
     if button_id not in config.get("buttons", {}):
         console.print(f"[yellow]Button {button_id} not configured[/yellow]")
         return
@@ -959,7 +994,8 @@ def clear(button_id):
 
     del button_config["image"]
     CONFIG_FILE.write_text(
-        yaml.dump(config, default_flow_style=False, allow_unicode=True)
+        yaml.dump(config, default_flow_style=False, allow_unicode=True),
+        encoding="utf-8",
     )
     console.print(f"[green]✓ Image removed from button {button_id}[/green]")
 
@@ -1011,7 +1047,7 @@ def logs(lines):
         return
 
     try:
-        log_content = LOG_FILE.read_text()
+        log_content = LOG_FILE.read_text(encoding="utf-8")
         log_lines = log_content.strip().split("\n")
 
         # Get last N lines
