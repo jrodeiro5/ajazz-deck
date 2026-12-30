@@ -69,6 +69,21 @@ uv run ajazz tui
 uv run ajazz daemon start
 ```
 
+From 0.4.1 you can also install from PyPI, without a checkout. Use an isolated
+install: the package ships generic module names (`cli`, `deck`, `paths`) that
+can collide in a shared environment.
+
+```bash
+uv tool install ajazz-deck      # or: pipx install ajazz-deck
+ajazz button set 1 --label Hello --command 'echo hello'
+ajazz daemon start
+```
+
+An installed package keeps `buttons.yaml`, `deck.log` and icons in
+`~/.config/ajazz`. On Linux, install hidapi first
+(`sudo apt install libhidapi-hidraw0`); the udev rules in `install/udev` still
+come from a checkout.
+
 The examples below use `ajazz` directly. Activate the environment first with
 `source .venv/bin/activate`, or prefix them with `uv run`.
 
@@ -383,7 +398,7 @@ separately.
 #### Daemon won't start
 
 - Validate configuration: `ajazz config validate`
-- Check logs: `tail -f deck.log`
+- Check logs: `tail -f deck.log` (installed package: `~/.config/ajazz/deck.log`)
 - Ensure no other daemon is running: `ajazz daemon status`
 
 #### MCP server issues
@@ -403,7 +418,7 @@ separately.
 <summary><b>Logs</b></summary>
 
 ```bash
-tail -f deck.log        # real-time logs
+tail -f deck.log        # real-time logs (installed: ~/.config/ajazz/deck.log)
 LOG_LEVEL=DEBUG ajazz daemon start   # verbose mode
 ```
 

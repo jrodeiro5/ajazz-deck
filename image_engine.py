@@ -9,9 +9,11 @@ import httpx
 from dotenv import load_dotenv
 from PIL import Image
 
+from paths import USER_DIR
+
 PROJECT_DIR = Path(__file__).parent.resolve()
 # Read before load_dotenv so every entry point picks the same profile.
-CONFIG_FILE = Path(os.getenv("AJAZZ_CONFIG", PROJECT_DIR / "buttons.yaml")).resolve()
+CONFIG_FILE = Path(os.getenv("AJAZZ_CONFIG", USER_DIR / "buttons.yaml")).resolve()
 
 # Load .env file
 load_dotenv()
@@ -21,8 +23,8 @@ TARGET_SIZE = (96, 96)  # AKP153 native key format
 
 def icons_dir(config: Path) -> Path:
     """Keep each profile's icons apart so one cannot overwrite another's."""
-    if config == PROJECT_DIR / "buttons.yaml":
-        return PROJECT_DIR / "icons"
+    if config == USER_DIR / "buttons.yaml":
+        return USER_DIR / "icons"
     return config.with_name(f"{config.name}.icons")
 
 

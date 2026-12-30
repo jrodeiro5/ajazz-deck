@@ -15,17 +15,18 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from paths import USER_DIR
 from procs import alive
 
 WINDOWS = sys.platform == "win32"
 
 # Paths
 PROJECT_DIR = Path(__file__).parent.resolve()
-PID_FILE = PROJECT_DIR / "deck.pid"
-CONFIG_FILE = Path(os.getenv("AJAZZ_CONFIG", PROJECT_DIR / "buttons.yaml")).resolve()
+PID_FILE = USER_DIR / "deck.pid"
+CONFIG_FILE = Path(os.getenv("AJAZZ_CONFIG", USER_DIR / "buttons.yaml")).resolve()
 # Child processes run from PROJECT_DIR and must use this same profile.
 os.environ["AJAZZ_CONFIG"] = str(CONFIG_FILE)
-LOG_FILE = PROJECT_DIR / "deck.log"
+LOG_FILE = USER_DIR / "deck.log"
 
 console = Console()
 
@@ -111,8 +112,8 @@ def read_config(*, as_model=False):
             return {k: v.model_dump() for k, v in config.buttons.items()}
     except FileNotFoundError:
         console.print(
-            "[red]buttons.yaml not found.[/red] "
-            "Run: [bold]cp buttons.example.yaml buttons.yaml[/bold]"
+            f"[red]{CONFIG_FILE} not found.[/red] "
+            "Add a button with [bold]ajazz button set[/bold]"
         )
         sys.exit(1)
     except yaml.YAMLError as e:
@@ -809,8 +810,8 @@ def validate():
         console.print("[green]✓ Configuration is valid[/green]")
     except FileNotFoundError:
         console.print(
-            "[red]✗ buttons.yaml not found.[/red] "
-            "Run: [bold]cp buttons.example.yaml buttons.yaml[/bold]"
+            f"[red]✗ {CONFIG_FILE} not found.[/red] "
+            "Add a button with [bold]ajazz button set[/bold]"
         )
         sys.exit(1)
     except yaml.YAMLError as e:
