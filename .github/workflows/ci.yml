@@ -74,6 +74,9 @@ jobs:
           uv run --locked pyrefly check config_models.py
           uv run --locked vulture *.py research/hid-protocol/*.py --min-confidence 100 --ignore-names cls
 
+      - name: Check config location
+        run: uv run --locked python test_paths.py
+
       - name: Check MCP tools and skill discovery
         run: uv run --locked python test_mcp.py
         timeout-minutes: 2

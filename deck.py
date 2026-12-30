@@ -17,6 +17,7 @@ import yaml
 from loguru import logger
 
 from config_models import ButtonConfig, DeckLayout
+from paths import USER_DIR
 from procs import alive
 
 WINDOWS = sys.platform == "win32"
@@ -30,10 +31,10 @@ else:
     from StreamDock.InputTypes import EventType
 
 # Paths
-PROJECT_DIR = Path(__file__).parent
-LOG_FILE = PROJECT_DIR / "deck.log"
-PID_FILE = PROJECT_DIR / "deck.pid"
-CONFIG_FILE = Path(os.getenv("AJAZZ_CONFIG", str(PROJECT_DIR / "buttons.yaml")))
+PROJECT_DIR = Path(__file__).parent.resolve()
+LOG_FILE = USER_DIR / "deck.log"
+PID_FILE = USER_DIR / "deck.pid"
+CONFIG_FILE = Path(os.getenv("AJAZZ_CONFIG", str(USER_DIR / "buttons.yaml")))
 
 # Ensure directories exist
 LOG_FILE.parent.mkdir(exist_ok=True)
@@ -120,9 +121,7 @@ def load_config(
 
         return layout, normalized
     except FileNotFoundError:
-        logger.error(
-            "buttons.yaml not found. Run: cp buttons.example.yaml buttons.yaml"
-        )
+        logger.error(f"{config_path} not found. Add one with: ajazz button set")
         sys.exit(1)
     except yaml.YAMLError as e:
         logger.error(f"Error parsing {config_path}: {e}")
@@ -359,7 +358,7 @@ def main() -> None:
     # Startup banner
     logger.info(
         "ajazz-deck v{ver} | device={fw} | buttons={n}",
-        ver="0.4.0",
+        ver="0.4.1",
         fw=device.firmware_version,
         n=len(buttons),
     )

@@ -12,15 +12,16 @@ from fastmcp.skills.provider import SkillCatalogProvider
 from pydantic import ValidationError
 
 from config_models import AjazzConfig, ButtonConfig, DeckLayout
+from paths import USER_DIR
 from procs import alive
 
 # Paths
 PROJECT_DIR = Path(__file__).parent.resolve()
-CONFIG_FILE = Path(os.getenv("AJAZZ_CONFIG", PROJECT_DIR / "buttons.yaml")).resolve()
+CONFIG_FILE = Path(os.getenv("AJAZZ_CONFIG", USER_DIR / "buttons.yaml")).resolve()
 # Child processes run from PROJECT_DIR and must use this same profile.
 os.environ["AJAZZ_CONFIG"] = str(CONFIG_FILE)
-PID_FILE = PROJECT_DIR / "deck.pid"
-LOG_FILE = PROJECT_DIR / "deck.log"
+PID_FILE = USER_DIR / "deck.pid"
+LOG_FILE = USER_DIR / "deck.log"
 
 mcp = FastMCP(
     "ajazz-deck",
