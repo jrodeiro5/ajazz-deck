@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-30
+
+### Added
+
+- Experimental native Windows support for the daemon, the terminal editor and the MCP server.
+- Support for more decks with the same HID protocol: AKP153 rebrands (5 x 3) and the AKP03/N3 family (3 x 3, knobs ignored).
+
+Only the AKP153E rev. 2 was tested on hardware, on macOS. No physical deck was tested on Windows.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added
