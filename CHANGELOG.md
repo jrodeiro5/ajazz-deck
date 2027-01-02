@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2027-01-02
+
+### Fixed
+
+- PyPI renders every README image and documentation link correctly.
+- README badges and disclosure notes meet WCAG AA text contrast.
+
 ## [0.4.1] - 2026-12-30
 
 ### Fixed

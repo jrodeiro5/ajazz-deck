@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-  <img src="assets/logo-light.svg" alt="AJAZZ Deck" height="120">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jrodeiro5/ajazz-deck/main/assets/logo-dark.svg">
+  <img src="https://raw.githubusercontent.com/jrodeiro5/ajazz-deck/main/assets/logo-light.svg" alt="AJAZZ Deck" height="120">
 </picture>
 
 **Your macro pad. Controlled by AI.**
@@ -11,13 +11,13 @@ Map the 15 keys of an AJAZZ AKP153 to commands, scripts and icons.<br>
 Edit them in your terminal or let an AI agent do it over MCP.
 
 [![Release](https://img.shields.io/github/v/release/jrodeiro5/ajazz-deck?color=E0302C)](https://github.com/jrodeiro5/ajazz-deck/releases)
-[![CI](https://github.com/jrodeiro5/ajazz-deck/actions/workflows/ci.yml/badge.svg)](https://github.com/jrodeiro5/ajazz-deck/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-E0302C)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/jrodeiro5/ajazz-deck/ci.yml?color=E0302C&label=CI)](https://github.com/jrodeiro5/ajazz-deck/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-E0302C)](https://github.com/jrodeiro5/ajazz-deck/blob/main/LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-E0302C)
 
 [Quick start](#quick-start) · [CLI](#cli-reference) · [Key icons](#key-icons) · [MCP](#mcp-server) · [macOS demo](#macos-demo) · [Website](https://ajazzdeck.lovable.app/)
 
-<img src="assets/hero.svg" alt="Illustration: pressing a deck key runs the command assigned to it in buttons.yaml" width="100%">
+<img src="https://raw.githubusercontent.com/jrodeiro5/ajazz-deck/main/assets/hero.svg" alt="Illustration: pressing a deck key runs the command assigned to it in buttons.yaml" width="100%">
 
 </div>
 
@@ -25,7 +25,7 @@ Edit them in your terminal or let an AI agent do it over MCP.
 
 Open the deck, assign a key and check the result. No hardware needed.
 
-![Recording: ajazz opens with an animated welcome, key 7 is assigned to "uv run pytest", and ajazz button list shows it](assets/demo.gif)
+![Recording: ajazz opens with an animated welcome, key 7 is assigned to "uv run pytest", and ajazz button list shows it](https://raw.githubusercontent.com/jrodeiro5/ajazz-deck/main/assets/demo.gif)
 
 ## What you get
 
@@ -99,11 +99,11 @@ sudo ./install/udev/install.sh
 
 ### WSL (Windows Subsystem for Linux)
 
-See [install/wsl/README-WSL.md](install/wsl/README-WSL.md)
+See [install/wsl/README-WSL.md](https://github.com/jrodeiro5/ajazz-deck/blob/main/install/wsl/README-WSL.md)
 
-> ⚠️ udev autostart is not supported in WSL.
-> Use usbipd to attach the device, then start the daemon manually
-> or via Task Scheduler.
+**Warning:** udev autostart is not supported in WSL.
+Use usbipd to attach the device, then start the daemon manually
+or via Task Scheduler.
 
 </details>
 
@@ -111,7 +111,7 @@ See [install/wsl/README-WSL.md](install/wsl/README-WSL.md)
 
 | Native view (Rust) | Portable view (Python) |
 |---|---|
-| ![Native grid with key 7 selected](assets/tui.png) | ![Portable grid with key 2 selected](assets/tui-portable.png) |
+| ![Native grid with key 7 selected](https://raw.githubusercontent.com/jrodeiro5/ajazz-deck/main/assets/tui.png) | ![Portable grid with key 2 selected](https://raw.githubusercontent.com/jrodeiro5/ajazz-deck/main/assets/tui-portable.png) |
 | `cargo install --locked --path tui` | Included, no Cargo needed |
 
 Run `ajazz` for the animated welcome or `ajazz tui` to go straight to the grid.
@@ -300,8 +300,8 @@ export GOOGLE_API_KEY="your-google-api-key-here"
 }
 ```
 
-> **Note:** When using Claude Code MCP, Option C takes priority over Options A and B,
-> since the MCP server process inherits only the env vars defined in `.mcp.json`.
+**Note:** When using Claude Code MCP, Option C takes priority over Options A and B,
+since the MCP server process inherits only the env vars defined in `.mcp.json`.
 
 Get a free API key at <https://aistudio.google.com/apikey>.
 
@@ -366,10 +366,10 @@ describes the tools available at generation time; it does not enforce permission
 
 ## macOS demo
 
-<p align="center"><img src="assets/macos-keys.png" alt="The 15 key images drawn by the Swift demo, with a counter on each key" width="420"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/jrodeiro5/ajazz-deck/main/assets/macos-keys.png" alt="The 15 key images drawn by the Swift demo, with a counter on each key" width="420"></p>
 
 The standalone Swift demo draws on an **AKP153E rev. 2** without the daemon.
-[Direct HID image upload](research/hid-protocol/README.md) was verified on all
+[Direct HID image upload](https://github.com/jrodeiro5/ajazz-deck/blob/main/research/hid-protocol/README.md) was verified on all
 15 keys on macOS using 1024-byte reports and 95×95 JPEGs. It does not run shell
 commands, read your configuration or require the Linux SDK.
 
@@ -381,7 +381,7 @@ swiftc -O examples/macos/Deck.swift -o /tmp/ajazz-demo
 With other deck controllers stopped, run `/tmp/ajazz-demo --device` to clear the
 display and draw the counters. Tap a key to increment it or hold for 0.8 seconds
 to reset it. Stop with Ctrl-C. On Linux the daemon uses StreamDock; the
-[Linux probe](research/hid-protocol/README.md#linux-probe) tests the raw protocol
+[Linux probe](https://github.com/jrodeiro5/ajazz-deck/blob/main/research/hid-protocol/README.md#linux-probe) tests the raw protocol
 separately.
 
 ## Troubleshooting
@@ -409,7 +409,7 @@ separately.
 
 #### WSL issues
 
-- Follow [install/wsl/README-WSL.md](install/wsl/README-WSL.md) for usbipd setup
+- Follow [install/wsl/README-WSL.md](https://github.com/jrodeiro5/ajazz-deck/blob/main/install/wsl/README-WSL.md) for usbipd setup
 - Manually attach device: `usbipd attach --wsl --hardware-id 0300:3010`
 
 </details>
@@ -426,8 +426,8 @@ LOG_LEVEL=DEBUG ajazz daemon start   # verbose mode
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), the [code of conduct](CODE_OF_CONDUCT.md) and the
-[security policy](SECURITY.md). Recordings are reproducible with [VHS](https://github.com/charmbracelet/vhs):
+See [CONTRIBUTING.md](https://github.com/jrodeiro5/ajazz-deck/blob/main/CONTRIBUTING.md), the [code of conduct](https://github.com/jrodeiro5/ajazz-deck/blob/main/CODE_OF_CONDUCT.md) and the
+[security policy](https://github.com/jrodeiro5/ajazz-deck/blob/main/SECURITY.md). Recordings are reproducible with [VHS](https://github.com/charmbracelet/vhs):
 `vhs assets/demo.tape`.
 
 ## License
